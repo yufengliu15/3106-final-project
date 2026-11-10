@@ -109,6 +109,7 @@ class Simulator:
         self.game_id = game_id
         self.rotation_id = rotation_id
         self.round_id = round_id
+        self.seed = seed
         # (player_id, street, action, chips) for every action, in order
         self._actions: list[tuple[int, Street, str, int]] = []
 
@@ -203,6 +204,7 @@ class Simulator:
             game_id=self.game_id,
             rotation_id=self.rotation_id,
             round_id=self.round_id,
+            seed=self.seed,
             positions=self.positions,
             starting_stacks=tuple(chips_to_bb(c) for c in self.starting_chips),
             actions=tuple(
