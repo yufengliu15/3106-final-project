@@ -3,14 +3,17 @@
 All sets are triangular or trapezoidal on a named universe.
 
 - Hand strength is showdown equity adjusted for field size. Unadjusted
-  showdown equity identifies hands strong enough to commit a stack.
+  showdown equity identifies dominant (near-nut) hands; preflop equity
+  guides 3-betting and calling when facing a preflop raise.
 - pot odds 0-1 is ``to_call / (pot + to_call)`` (see ``core.situation``).
   A half-pot bet lays ~0.25, a pot bet ~0.33; above ~0.4 is expensive.
-- looseness 0-1 is the tracker's mean VPIP. Centred on ``PRIOR.vpip = 0.35``.
-- aggression 0-10 is the tracker's raises/calls ratio, capped at 10 exactly
-  like Bot C's features. Centred on ``PRIOR.aggression = 1.5``.
-- sample 0-50 is ``min(rounds)`` over opponents in hand, capped at 50 to
-  match ``OpponentTracker(window=50)`` and Bot C's ``agg_rounds`` cap.
+- looseness 0-1 is VPIP (bettor's when facing a bet, else table mean).
+- aggression 0-10 is raises/calls ratio (bettor's when facing a bet, else
+  table mean), capped at 10 like Bot C's features.
+- sample 0-50 is tracked rounds (bettor's when facing a bet, else table min),
+  blending smoothly between ``small`` (prior) and ``large`` (empirical).
+- position 0-1 measures remaining postflop actors; draw 0-1 measures
+  normalized outs on flop/turn; commitment 0-1 measures smallest-raise risk.
 """
 
 from __future__ import annotations
@@ -70,8 +73,11 @@ INPUT_SETS: dict[str, dict[str, Membership]] = {
     "equity": {
         "ordinary": Trapezoidal(0.0, 0.0, 0.95, 0.99),
         "dominant": Trapezoidal(0.95, 0.99, 1.0, 1.0),
-        "call": Trapezoidal(0.0, 0.0, 0.67, 0.74),
-        "reraise": Trapezoidal(0.68, 0.75, 1.0, 1.0),
+    },
+    "preflop_equity": {
+        "weak": Trapezoidal(0.0, 0.0, 0.38, 0.52),
+        "call": Triangular(0.38, 0.52, 0.68),
+        "reraise": Trapezoidal(0.52, 0.68, 1.0, 1.0),
     },
     "pot_odds": {
         "cheap": Trapezoidal(0.0, 0.0, 0.10, 0.25),
@@ -89,6 +95,7 @@ INPUT_SETS: dict[str, dict[str, Membership]] = {
         "aggressive": Trapezoidal(1.50, 2.50, 10.0, 10.0),
     },
     "sample": {
+        "small": Trapezoidal(0.0, 0.0, 5.0, 15.0),
         "large": Trapezoidal(5.0, 15.0, 50.0, 50.0),
     },
     "opening": {
@@ -109,6 +116,36 @@ INPUT_SETS: dict[str, dict[str, Membership]] = {
         "low": Trapezoidal(0.0, 0.0, 0.62, 0.80),
         "high": Trapezoidal(0.62, 0.80, 1.0, 1.0),
     },
+    "position": {
+        "oop": Trapezoidal(0.0, 0.0, 0.25, 0.75),
+        "ip": Trapezoidal(0.25, 0.75, 1.0, 1.0),
+    },
+    "draw": {
+        "weak": Trapezoidal(0.0, 0.0, 0.20, 0.45),
+        "medium": Triangular(0.20, 0.45, 0.70),
+        "strong": Trapezoidal(0.45, 0.70, 1.0, 1.0),
+    },
+    "commitment": {
+        "low": Trapezoidal(0.0, 0.0, 0.25, 0.50),
+        "high": Trapezoidal(0.25, 0.50, 1.0, 1.0),
+    },
+}
+
+UNIVERSE_BOUNDS: dict[str, tuple[float, float]] = {
+    "hand": (0.0, 1.0),
+    "equity": (0.0, 1.0),
+    "preflop_equity": (0.0, 1.0),
+    "pot_odds": (0.0, 1.0),
+    "looseness": (0.0, 1.0),
+    "aggression": (0.0, 10.0),
+    "sample": (0.0, 50.0),
+    "opening": (0.0, 10.0),
+    "edge": (-1.0, 1.0),
+    "spr": (0.0, 100.0),
+    "fold_equity": (0.0, 1.0),
+    "position": (0.0, 1.0),
+    "draw": (0.0, 1.0),
+    "commitment": (0.0, 1.0),
 }
 
 # Each triangle is symmetric around a score inside its action band. Its
