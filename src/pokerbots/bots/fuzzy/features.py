@@ -21,16 +21,31 @@ def _with_prior(value: float, prior: float, rounds: int) -> float:
     return (rounds * value + 16 * prior) / (rounds + 16)
 
 
+def _preflop_callers(obs: Observation, opponents: dict[int, OpponentStats], bettor: int) -> list[int]:
+    """Opponents in the hand who have matched the bettor's preflop bet or gone all-in."""
+    contribs = dict.fromkeys(obs.positions, 0.0)
+    if len(obs.positions) > 1:
+        contribs[obs.positions[0]] = 0.5
+        contribs[obs.positions[1]] = 1.0
+    allin_pids: set[int] = set()
+    for pid, action, amount in obs.action_history:
+        contribs[pid] += amount
+        if action == ALL_IN:
+            allin_pids.add(pid)
+    bet_level = contribs[bettor]
+    return [pid for pid in opponents if pid != bettor and (contribs[pid] >= bet_level - 1e-9 or pid in allin_pids)]
+
+
 def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, OpponentStats],
-                     stack_call: bool) -> tuple[float, ShowdownEstimate | None]:
-    """Unconditional and action-conditioned shares of the showdown pot."""
+                     stack_call: bool) -> tuple[float, ShowdownEstimate | None, int]:
+    """Unconditional equity, action-conditioned showdown estimate, and active opponent count."""
     count = len(opponents)
     raw_equity = equity(obs.hole_cards, obs.community_cards, count)
     bettor = sit.last_aggressor
     if sit.to_call <= 0 or bettor not in opponents:
         estimate = (selective_showdown(obs.hole_cards, obs.community_cards, (1.0,) * count)
                     if stack_call else None)
-        return raw_equity, estimate
+        return raw_equity, estimate, count
 
     stats = opponents[bettor]
     if sit.street == 0:
@@ -41,18 +56,34 @@ def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, Oppo
     else:
         vpip = _with_prior(stats.vpip, PRIOR.vpip, stats.rounds)
         aggression = min(_with_prior(stats.aggression, PRIOR.aggression, stats.rounds), 4.0)
-        # Condition postflop range on both preflop entry frequency and postflop aggression.
-        fraction = 1.15 * vpip * (0.65 + 0.12 * aggression)
+        # Scale preflop entry frequency by postflop aggression (~0.49 at PRIOR),
+        # narrowing when facing a postflop raise or check-raise.
+        fraction = 0.15 + vpip * (0.65 + 0.22 * aggression)
+        if sit.raises_this_street >= 2:
+            fraction /= 1.0 + 0.5 * (sit.raises_this_street - 1)
+
     last_aggressive = next(
         (action for pid, action, _ in reversed(obs.action_history) if pid == bettor and action in AGGRESSIVE), None
     )
     if last_aggressive == ALL_IN:
         frequency = _with_prior(stats.allin_rate, PRIOR.allin_rate, stats.rounds)
         fraction = max(fraction, 1.6 * frequency)
-    fraction = min(1.0, max(0.18, fraction))
-    ranges = (fraction,) + (1.0,) * (count - 1)
+    min_frac = 0.08 if (sit.street == 0 and sit.raises_preflop >= 2) else 0.14
+    fraction = min(1.0, max(min_frac, fraction))
+
+    if sit.street == 0:
+        # Preflop pot_odds only prices active bettors/callers, not unacted players behind.
+        callers = _preflop_callers(obs, opponents, bettor)
+        caller_ranges = tuple(
+            min(1.0, max(0.25, 1.2 * _with_prior(opponents[p].vpip, PRIOR.vpip, opponents[p].rounds)))
+            for p in callers
+        )
+        ranges = (fraction,) + caller_ranges
+    else:
+        ranges = (fraction,) + (1.0,) * (count - 1)
+
     weighted = selective_showdown(obs.hole_cards, obs.community_cards, ranges)
-    return raw_equity, weighted
+    return raw_equity, weighted, len(ranges)
 
 
 def opening_ratio(obs: Observation, sit: Situation) -> float:
@@ -70,7 +101,6 @@ def opening_ratio(obs: Observation, sit: Situation) -> float:
 
 def stack_call_price(obs: Observation, sit: Situation, loss_probability: float) -> float:
     """Price of a stack-capped call, with the bust penalty weighted by loss."""
-
     # Only matched contributions belong to pots the caller can win.
     contributions = dict.fromkeys(obs.positions, 0.0)
     for pid, _action, amount in obs.action_history:
@@ -152,10 +182,9 @@ def draw_potential(hole: tuple[str, str], board: tuple[str, ...]) -> float:
     for r in _straight_draw_ranks(hole_ranks, board_ranks):
         outs.update(s + RANKS[r] for s in SUITS if (s + RANKS[r]) not in known)
 
-    if len(board) == 3 and len(hole_ranks) == 2 and not (hole_ranks & board_ranks):
-        top_board = max(board_ranks)
-        for r in hole_ranks:
-            if r > top_board:
-                outs.update(s + RANKS[r] for s in SUITS if (s + RANKS[r]) not in known)
+    # Discount two live flop overcards conservatively (~3 clean outs) so air isn't overstated.
+    overcard_bonus = 0.0
+    if len(board) == 3 and len(hole_ranks) == 2 and not (hole_ranks & board_ranks) and min(hole_ranks) > max(board_ranks):
+        overcard_bonus = 3.0
 
-    return min(1.0, len(outs) / 12.0)
+    return min(1.0, (len(outs) + overcard_bonus) / 12.0)
