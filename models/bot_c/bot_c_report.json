@@ -1,0 +1,143 @@
+{
+  "kind": "ev",
+  "args": {
+    "data": "[WindowsPath('C:/botc/data/v1'), WindowsPath('C:/botc/data/v2'), WindowsPath('data/league_fair')]",
+    "out": "models\\h_fair",
+    "kind": "ev",
+    "seeds": "3",
+    "dropout": "0.3",
+    "lr": "0.03",
+    "leaves": "63",
+    "min_child": "60",
+    "l2": "3.0",
+    "rounds": "6000",
+    "arch": "False",
+    "objective": "huber",
+    "huber_alpha": "5.0",
+    "game_frac": "None",
+    "cont": "None",
+    "risk": "0.0",
+    "mix": "0.0"
+  },
+  "iterations": [
+    5996,
+    2726,
+    3052,
+    4147,
+    4791,
+    6000,
+    5277,
+    3440,
+    3170,
+    4276,
+    4703,
+    6000,
+    4395,
+    3004,
+    3227,
+    4537,
+    5807,
+    6000
+  ],
+  "validation_om_on": {
+    "n": 50619,
+    "accuracy": 0.5529149133724491,
+    "mean_regret_bb": 2.2092602291958885,
+    "street0": {
+      "n": 26141,
+      "accuracy": 0.520561569947592,
+      "mean_regret_bb": 2.4682921703454346
+    },
+    "street1": {
+      "n": 12278,
+      "accuracy": 0.564994298745724,
+      "mean_regret_bb": 2.1318345821795077
+    },
+    "street2": {
+      "n": 7189,
+      "accuracy": 0.5892335512588677,
+      "mean_regret_bb": 2.0640268987341774
+    },
+    "street3": {
+      "n": 5011,
+      "accuracy": 0.639992017561365,
+      "mean_regret_bb": 1.2560294435575068
+    }
+  },
+  "validation_om_off": {
+    "n": 50619,
+    "accuracy": 0.5477785021434639,
+    "mean_regret_bb": 2.2956290920487694,
+    "street0": {
+      "n": 26141,
+      "accuracy": 0.5172334646723538,
+      "mean_regret_bb": 2.526067800979942
+    },
+    "street1": {
+      "n": 12278,
+      "accuracy": 0.5623065645870663,
+      "mean_regret_bb": 2.237309007981756
+    },
+    "street2": {
+      "n": 7189,
+      "accuracy": 0.5710112672137989,
+      "mean_regret_bb": 2.280453064867622
+    },
+    "street3": {
+      "n": 5011,
+      "accuracy": 0.6381959688684893,
+      "mean_regret_bb": 1.2581627502827113
+    }
+  },
+  "test_om_on": {
+    "n": 52551,
+    "accuracy": 0.5484196304542254,
+    "mean_regret_bb": 2.306630549965748,
+    "street0": {
+      "n": 27087,
+      "accuracy": 0.5191789419278621,
+      "mean_regret_bb": 2.541516208190276
+    },
+    "street1": {
+      "n": 12863,
+      "accuracy": 0.570317966259815,
+      "mean_regret_bb": 2.1397070084739176
+    },
+    "street2": {
+      "n": 7395,
+      "accuracy": 0.5670047329276539,
+      "mean_regret_bb": 2.178099701374803
+    },
+    "street3": {
+      "n": 5206,
+      "accuracy": 0.6200537840952747,
+      "mean_regret_bb": 1.679522466064797
+    }
+  },
+  "test_om_off": {
+    "n": 52551,
+    "accuracy": 0.5429202108428003,
+    "mean_regret_bb": 2.3977224713849403,
+    "street0": {
+      "n": 27087,
+      "accuracy": 0.5131982131649869,
+      "mean_regret_bb": 2.62444114681397
+    },
+    "street1": {
+      "n": 12863,
+      "accuracy": 0.5654979398274119,
+      "mean_regret_bb": 2.228420064655731
+    },
+    "street2": {
+      "n": 7395,
+      "accuracy": 0.5601081812035159,
+      "mean_regret_bb": 2.214396481293667
+    },
+    "street3": {
+      "n": 5206,
+      "accuracy": 0.6173645793315405,
+      "mean_regret_bb": 1.896820395537201
+    }
+  },
+  "test_passive_baseline_regret_bb": 4.517271873394417
+}
