@@ -137,6 +137,7 @@ class FuzzyBot(Bot):
         self._last: Decision | None = None
 
     def new_game(self, game_id: int, player_id: int) -> None:
+        _ = (game_id, player_id)
         self.tracker.reset()
         self._last = None
 
@@ -146,20 +147,23 @@ class FuzzyBot(Bot):
     def _inputs(self, obs: Observation, sit: Situation, opponents: dict[int, OpponentStats],
                 stack_call: bool) -> tuple[dict[str, float], float]:
         legal = dict(obs.legal_actions)
-        raw, estimate = estimated_equity(obs, sit, opponents, stack_call)
+        raw, estimate, n_active = estimated_equity(obs, sit, opponents, stack_call)
         weighted = estimate.share if estimate else raw
-        adjusted = weighted * sqrt(max(len(opponents), 1))
+        adjusted = weighted * sqrt(max(n_active, 1))
         hand_val = adjusted / (adjusted + (1.0 - weighted))
         looseness, aggression, sample = _opponent_profile(sit, opponents)
 
-        # Larger calls expose more of the stack to further pressure.
+        # Larger calls expose more of the stack to further pressure; multiway/OOP
+        # calls on early streets also realize less than raw showdown equity.
+        pos = postflop_position(sit)
         risk_fraction = sit.to_call / max(sit.my_stack, 0.01)
         if stack_call and estimate:
             price = stack_call_price(obs, sit, estimate.loss_probability)
             margin = 0.04 * estimate.loss_probability
         elif sit.to_call > 0:
             price = sit.pot_odds
-            margin = 0.025 + 0.12 * min(1.0, 2 * risk_fraction)
+            oop_tax = 0.03 * (1.0 - pos) if sit.street in (1, 2) else 0.0
+            margin = 0.025 + 0.13 * min(1.0, 2 * risk_fraction) + oop_tax
         else:
             price = 1.0 / (len(opponents) + 1)
             margin = 0.025
@@ -176,7 +180,7 @@ class FuzzyBot(Bot):
             "edge": weighted - price - margin,
             "spr": sit.spr,
             "fold_equity": fold_equity(sit, opponents) if not sit.to_call else 0.0,
-            "position": postflop_position(sit),
+            "position": pos,
             "draw": draw_potential(obs.hole_cards, obs.community_cards),
             "commitment": raise_commitment(legal, sit),
         }

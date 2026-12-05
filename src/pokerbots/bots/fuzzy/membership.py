@@ -6,12 +6,12 @@ All sets are triangular or trapezoidal on a named universe.
   showdown equity identifies dominant (near-nut) hands; preflop equity
   guides 3-betting and calling when facing a preflop raise.
 - pot odds 0-1 is ``to_call / (pot + to_call)`` (see ``core.situation``).
-  A half-pot bet lays ~0.25, a pot bet ~0.33; above ~0.4 is expensive.
+  A half-pot bet lays ~0.25, a pot bet ~0.33; above ~0.35 is expensive.
 - looseness 0-1 is VPIP (bettor's when facing a bet, else table mean).
 - aggression 0-10 is raises/calls ratio (bettor's when facing a bet, else
   table mean), capped at 10 like Bot C's features.
 - sample 0-50 is tracked rounds (bettor's when facing a bet, else table min),
-  blending smoothly between ``small`` (prior) and ``large`` (empirical).
+  smoothly activating opponent rules via ``large`` as observations grow.
 - position 0-1 measures remaining postflop actors; draw 0-1 measures
   normalized outs on flop/turn; commitment 0-1 measures smallest-raise risk.
 """
@@ -66,23 +66,23 @@ Membership = Triangular | Trapezoidal
 # Input universes: variable -> term -> fuzzy set.
 INPUT_SETS: dict[str, dict[str, Membership]] = {
     "hand": {
-        "thin": Trapezoidal(0.0, 0.0, 0.705, 0.785),
-        "value": Trapezoidal(0.715, 0.785, 0.845, 0.905),
-        "premium": Trapezoidal(0.835, 0.905, 1.0, 1.0),
+        "thin": Trapezoidal(0.0, 0.0, 0.58, 0.68),
+        "value": Trapezoidal(0.58, 0.68, 0.80, 0.88),
+        "premium": Trapezoidal(0.80, 0.88, 1.0, 1.0),
     },
     "equity": {
         "ordinary": Trapezoidal(0.0, 0.0, 0.95, 0.99),
         "dominant": Trapezoidal(0.95, 0.99, 1.0, 1.0),
     },
     "preflop_equity": {
-        "weak": Trapezoidal(0.0, 0.0, 0.38, 0.52),
-        "call": Triangular(0.38, 0.52, 0.68),
-        "reraise": Trapezoidal(0.52, 0.68, 1.0, 1.0),
+        "weak": Trapezoidal(0.0, 0.0, 0.44, 0.56),
+        "call": Triangular(0.44, 0.56, 0.70),
+        "reraise": Trapezoidal(0.56, 0.70, 1.0, 1.0),
     },
     "pot_odds": {
-        "cheap": Trapezoidal(0.0, 0.0, 0.10, 0.25),
-        "moderate": Triangular(0.10, 0.25, 0.40),
-        "expensive": Trapezoidal(0.30, 0.45, 1.0, 1.0),
+        "cheap": Trapezoidal(0.0, 0.0, 0.12, 0.22),
+        "moderate": Triangular(0.12, 0.22, 0.34),
+        "expensive": Trapezoidal(0.26, 0.36, 1.0, 1.0),
     },
     "looseness": {
         "tight": Trapezoidal(0.0, 0.0, 0.20, 0.35),
@@ -95,7 +95,6 @@ INPUT_SETS: dict[str, dict[str, Membership]] = {
         "aggressive": Trapezoidal(1.50, 2.50, 10.0, 10.0),
     },
     "sample": {
-        "small": Trapezoidal(0.0, 0.0, 5.0, 15.0),
         "large": Trapezoidal(5.0, 15.0, 50.0, 50.0),
     },
     "opening": {
@@ -113,8 +112,8 @@ INPUT_SETS: dict[str, dict[str, Membership]] = {
         "deep": Trapezoidal(1.15, 1.85, 100.0, 100.0),
     },
     "fold_equity": {
-        "low": Trapezoidal(0.0, 0.0, 0.62, 0.80),
-        "high": Trapezoidal(0.62, 0.80, 1.0, 1.0),
+        "low": Trapezoidal(0.0, 0.0, 0.48, 0.64),
+        "high": Trapezoidal(0.48, 0.64, 1.0, 1.0),
     },
     "position": {
         "oop": Trapezoidal(0.0, 0.0, 0.25, 0.75),
