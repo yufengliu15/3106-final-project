@@ -47,7 +47,7 @@ def infer(crisp: dict[str, float], rules: tuple[Rule, ...] = RULES) -> tuple[flo
 
     total = sum(aggregate)
     if total <= 0.0:
-        return 0.34, strengths  # check/call if no rule fires
+        raise ValueError(f"No fuzzy rule fired for inputs: {crisp!r}")
     score = sum(x * m for x, m in zip(GRID, aggregate, strict=True)) / total
     # Keep floating-point noise from changing the action at a band boundary.
     return round(score, 12), strengths
