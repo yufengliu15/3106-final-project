@@ -82,14 +82,22 @@ and its investment cap; layer 3 plays the best-EV legal action under the cap,
 with a seeded roll among actions within 0.5bb of the best. `explain()` prints
 the facts, the fired rule, the EVs and the roll.
 
-Bot B keeps separate Mamdani rules for opening, responding to a preflop
-raise, betting after the flop, and calling for its stack. Its range model
-uses the current bettor's observed style and always leaves some probability
-for off-range hands. Its stack-call rules price only contestable chips and
-charge the tournament's default bust penalty in proportion to the chance of
-losing outright.
-[Mamdani and Assilian, 1975](https://www.sciencedirect.com/science/article/pii/S0020737375800022)
-[Billings et al., 1999](https://cdn.aaai.org/Symposia/Spring/1999/SS-99-07/SS99-07-003.pdf)
+Bot B is a pure Mamdani fuzzy rule-based system with five mutually exclusive
+rule groups (preflop opening, preflop reraise, postflop initiative, postflop
+defense, and stack-capped all-in calls) whose centroid defuzzification alone
+selects both the action and bet size. Its inputs cover field- and
+range-conditioned equity, pot odds, stack commitment, postflop position, draw
+potential for semi-bluffs, and live opponent statistics (`vpip`, `aggression`,
+`fold_to_raise`, `sample`) used both to condition the bettor's range (with a
+25% off-range tail) and to shift decisions smoothly across opponent styles. Its
+stack-call rules price only contestable chips and charge the tournament's
+default bust penalty in proportion to the chance of losing outright.
+- [Mamdani and Assilian, 1975](https://www.sciencedirect.com/science/article/pii/S0020737375800022)
+- [Billings et al., 1999](https://cdn.aaai.org/Symposia/Spring/1999/SS-99-07/SS99-07-003.pdf)
+- [Korb, Nicholson, and Jitnah, 1999 (Bayesian Poker)](https://arxiv.org/pdf/1301.6711v1)
+- [Teófilo and Reis, 2011 (NLHE State Features & Opponent Modeling)](https://arxiv.org/pdf/1301.5943v1)
+- [Alzubi and Kovács, 2019 (Sparse Fuzzy Rule-Base Coverage)](https://arxiv.org/pdf/1911.05041v1)
+- [Ganzfried and Chiswick, 2020 (Range Advantage & Minimum Defense Frequency)](https://arxiv.org/pdf/1906.09895v3)
 
 ## Layout
 
