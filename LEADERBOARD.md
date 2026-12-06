@@ -2,21 +2,21 @@
 
 Newest run first. Written by `pokerbots.tournament` and `pokerbots.web`.
 
-## Overall: 10 game(s), 2026-12-05 22:34
+## Overall: 10 game(s), 2026-12-05 22:46
 
-Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `roundlogs/2026-12-05_22-31-03.jsonl`
+Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `roundlogs\2026-12-05_22-37-15.jsonl`
 
 | # | Bot | Seats | Mean stack | Mean elim rot |
 |---:|---|---:|---:|---:|
-| 1 | MLBot | 10 | 125 | 101.0 |
-| 2 | CrispBot | 10 | 107 | 101.0 |
-| 3 | FuzzyBot | 10 | 100 | 101.0 |
-| 4 | TightPassiveBot | 7 | 38.1 | 87.3 |
-| 5 | TightAggressiveBot | 15 | 18.5 | 95.3 |
-| 6 | LooseAggressiveBot | 10 | 0.0 | 34.8 |
-| 7 | SwitcherBot | 9 | 0.0 | 24.3 |
-| 8 | CallingMachineBot | 9 | 0.0 | 9.6 |
-| 9 | RandomBot | 11 | 0.0 | 6.5 |
+| 1 | MLBot | 10 | 167 | 100.8 |
+| 2 | FuzzyBot | 10 | 109 | 100.7 |
+| 3 | CrispBot | 10 | 30.8 | 90.7 |
+| 4 | TightPassiveBot | 7 | 21.4 | 85.6 |
+| 5 | TightAggressiveBot | 15 | 21.2 | 95.1 |
+| 6 | SwitcherBot | 10 | 0.0 | 37.6 |
+| 7 | LooseAggressiveBot | 10 | 0.0 | 36.2 |
+| 8 | CallingMachineBot | 10 | 0.0 | 11.5 |
+| 9 | RandomBot | 9 | 0.0 | 8.2 |
 | 10 | AlwaysAllInBot | 9 | 0.0 | 3.0 |
 
 ## Overall: 10 game(s), 2026-12-05 19:11
