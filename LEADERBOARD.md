@@ -2,6 +2,23 @@
 
 Newest run first. Written by `pokerbots.tournament` and `pokerbots.web`.
 
+## Overall: 10 game(s), 2026-12-05 22:34
+
+Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `roundlogs/2026-12-05_22-31-03.jsonl`
+
+| # | Bot | Seats | Mean stack | Mean elim rot |
+|---:|---|---:|---:|---:|
+| 1 | MLBot | 10 | 125 | 101.0 |
+| 2 | CrispBot | 10 | 107 | 101.0 |
+| 3 | FuzzyBot | 10 | 100 | 101.0 |
+| 4 | TightPassiveBot | 7 | 38.1 | 87.3 |
+| 5 | TightAggressiveBot | 15 | 18.5 | 95.3 |
+| 6 | LooseAggressiveBot | 10 | 0.0 | 34.8 |
+| 7 | SwitcherBot | 9 | 0.0 | 24.3 |
+| 8 | CallingMachineBot | 9 | 0.0 | 9.6 |
+| 9 | RandomBot | 11 | 0.0 | 6.5 |
+| 10 | AlwaysAllInBot | 9 | 0.0 | 3.0 |
+
 ## Overall: 10 game(s), 2026-12-05 19:11
 
 Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `roundlogs/2026-12-05_19-08-16.jsonl`
