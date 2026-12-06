@@ -19,19 +19,19 @@ Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `
 | 9 | RandomBot | 11 | 0.0 | 6.9 |
 | 10 | AlwaysAllInBot | 9 | 0.0 | 2.9 |
 
-## Overall: 10 game(s), 2026-11-26 00:31
+## Overall: 10 game(s), 2026-12-05 17:10
 
-Rotations 20 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `roundlogs/2026-11-26_00-30-43.jsonl`
+Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `roundlogs/2026-12-05_16-53-44.jsonl`
 
 | # | Bot | Seats | Mean stack | Mean elim rot |
 |---:|---|---:|---:|---:|
-| 1 | MLBot | 10 | 114 | 21.0 |
-| 2 | CrispBot | 10 | 113 | 21.0 |
-| 3 | FuzzyBot | 10 | 112 | 21.0 |
-| 4 | TightAggressiveBot | 13 | 89.5 | 21.0 |
-| 5 | TightPassiveBot | 8 | 86.9 | 21.0 |
-| 6 | SwitcherBot | 15 | 34.3 | 17.1 |
-| 7 | LooseAggressiveBot | 8 | 7.0 | 20.1 |
-| 8 | RandomBot | 10 | 0.4 | 8.7 |
-| 9 | CallingMachineBot | 10 | 0.4 | 10.3 |
-| 10 | AlwaysAllInBot | 6 | 0.0 | 2.0 |
+| 1 | MLBot | 10 | 218 | 100.3 |
+| 2 | FuzzyBot | 10 | 62.1 | 100.2 |
+| 3 | CrispBot | 10 | 51.7 | 82.9 |
+| 4 | TightPassiveBot | 7 | 14.7 | 88.1 |
+| 5 | TightAggressiveBot | 7 | 0.0 | 71.4 |
+| 6 | SwitcherBot | 14 | 0.0 | 39.8 |
+| 7 | LooseAggressiveBot | 17 | 0.0 | 32.5 |
+| 8 | RandomBot | 9 | 0.0 | 10.8 |
+| 9 | CallingMachineBot | 9 | 0.0 | 8.8 |
+| 10 | AlwaysAllInBot | 7 | 0.0 | 2.1 |
