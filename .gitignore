@@ -11,5 +11,3 @@ __pycache__/
 # local tooling config
 /.claude/
 /.quality/
-
-roundlogs/
