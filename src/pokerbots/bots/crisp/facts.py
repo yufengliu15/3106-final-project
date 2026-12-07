@@ -1,11 +1,3 @@
-"""Bot A layers 0 and 1 (private/bot_a design, sections 4-5).
-
-Layer 0 is plain math: pot odds, equity vs ranges, response probabilities,
-equity realization, bust penalty, EV per legal action and the seeded roll.
-Layer 1 turns those numbers into crisp facts: every fact has one value, and
-every threshold test is fully true or fully false.
-"""
-
 from __future__ import annotations
 
 import zlib
@@ -45,8 +37,6 @@ SHOWN_K = 4.0               # shrinkage of a seat's own shown shoves toward SHOW
 
 @dataclass(frozen=True)
 class Numbers:
-    """Layer 0 output."""
-
     pot: float            # winnable pot (winnable_pot): chips past what we can match left out
     to_call: float
     pot_odds: float
@@ -69,8 +59,6 @@ class Numbers:
 
 @dataclass(frozen=True)
 class Facts:
-    """Layer 1 output: the working memory the rules read."""
-
     street: str
     position: str
     facing: str           # nothing / bet / raise / reraise / all-in
@@ -90,14 +78,11 @@ class Facts:
 
 
 def decision_roll(obs: Observation) -> float:
-    """Same spot, same roll: replays and rollouts stay reproducible."""
     key = repr((obs.game_id, obs.rotation_id, obs.round_id, obs.player_id, len(obs.action_history)))
     return zlib.crc32(key.encode()) / 2**32
 
 
 def shrink(s: OpponentStats) -> OpponentStats:
-    """Blend every rate toward the prior; five hands of 'always folds' is noise.
-    The all-in rate uses the smaller SHOVE_K, so a frequent shover's wide range shows early."""
     def mix(name: str) -> float:
         w = s.rounds / (s.rounds + (SHOVE_K if name == "allin_rate" else SHRINK_K))
         return w * getattr(s, name) + (1 - w) * getattr(PRIOR, name)
@@ -115,16 +100,12 @@ VILLAIN_TYPES = (
 
 
 def villain_type(raw: OpponentStats) -> str:
-    """The sample gate replaces shrinkage here: shrunk rates could never reach
-    the nit / station cut-offs inside the tracker's 50-round window."""
     if raw.rounds < MIN_ROUNDS:
         return "unknown"
     return next((name for name, test in VILLAIN_TYPES if test(raw)), "regular")
 
 
 def is_loose(raw: OpponentStats) -> bool:
-    """Plays at least half its hands after LOOSE_MIN_ROUNDS. VPIP alone: the tracker counts an
-    all-in *call* as a re-raise, so a calling station looks like a maniac by its other stats."""
     return raw.rounds >= LOOSE_MIN_ROUNDS and raw.vpip >= LOOSE_VPIP
 
 
@@ -137,7 +118,6 @@ def position_name(sit: Situation) -> str:
 
 
 def opening_range(sit: Situation) -> float:
-    """About top 10% UTG to top 40% BTN; blinds defend wide."""
     if sit.seat == 0:
         return 0.30
     if sit.seat == 1:
@@ -165,7 +145,6 @@ def _shove_set_price(obs: Observation, sit: Situation) -> bool:
 
 
 def in_position(obs: Observation, sit: Situation) -> bool:
-    """Post-flop order is seat 0..n-1, so we act last if every opponent sits before us."""
     return all(obs.positions.index(p) < sit.seat for p in sit.opponents_in_hand)
 
 
@@ -176,7 +155,6 @@ def realization(obs: Observation, sit: Situation) -> float:
 
 
 def pick_villain(sit: Situation, shrunk: dict[int, OpponentStats]) -> int | None:
-    """The bettor when facing a bet; otherwise the opponent most likely to pay us off."""
     if not shrunk:
         return None
     if sit.to_call > 0 and sit.last_aggressor in shrunk:
@@ -185,9 +163,6 @@ def pick_villain(sit: Situation, shrunk: dict[int, OpponentStats]) -> int | None
 
 
 def villain_range(sit: Situation, villain: int | None, shrunk: dict[int, OpponentStats]) -> float:
-    """Starting-hand range: pfr if they raised, else vpip. Once someone raised preflop, a
-    player who stayed in kept only the part of their range that continues against a raise.
-    A preflop shove comes from a range at least as wide as how often they go all-in."""
     if villain is None:
         return 1.0
     s = shrunk[villain]
@@ -202,12 +177,6 @@ def villain_range(sit: Situation, villain: int | None, shrunk: dict[int, Opponen
 
 def villain_strength(sit: Situation, facing_: str, villain: int | None, shrunk: dict[int, OpponentStats],
                      shown: dict[int, tuple[int, int]]) -> float | None:
-    """Post-flop share of the villain's range that is still strong enough for their action.
-
-    Defaults come from ACTION_STRENGTH; seats that re-raise a lot keep a wider range. The
-    all-in default moves only with the seat's own shown turn/river shoves (shrunk toward
-    SHOWN_PRIOR): a high overall all-in rate is mostly preflop shoves and all-in calls.
-    """
     if sit.street == 0 or villain is None or facing_ not in ACTION_STRENGTH:
         return None
     s = shrunk[villain]
@@ -222,14 +191,12 @@ def villain_strength(sit: Situation, facing_: str, villain: int | None, shrunk: 
 
 
 def _bust_cost(sit: Situation, risked: float, lose_p: float) -> float:
-    """Extra loss when an all-in loses and the opponent covers us: k * S (docs/tournament.md)."""
     if risked < sit.my_stack - 1e-9 or sit.effective_stack < sit.my_stack - 1e-9:
         return 0.0
     return lose_p * BUST_K * (sit.my_stack + sit.invested)
 
 
 def _raise_ev(sit: Situation, n: Numbers, b: float) -> float:
-    """EV(bet b) = F*P + C*(eta*Wc*(P + b + v) - b) + R*V_rr, b = chips we add now."""
     pot, c, eta = n.pot, n.to_call, n.realization
     v = min(max(b - c, 0.0), max(sit.effective_stack - c, 0.0))   # what a caller adds
     big = b > c + pot + c + 1e-9                                  # more than a pot-sized raise
@@ -258,11 +225,6 @@ def action_ev(sit: Situation, n: Numbers, action: str, cost: float) -> float:
 
 
 def winnable_pot(obs: Observation, sit: Situation) -> float:
-    """The pot we can win: nobody's chips count past what we can put in ourselves.
-
-    A covering shove's excess goes back to the shover (or into a side pot), so
-    obs.pot overstates the prize and makes calling off look far too cheap.
-    """
     pos = obs.positions
     contrib = dict.fromkeys(pos, 0.0)
     if len(pos) > 1:
@@ -322,7 +284,6 @@ def _numbers(obs: Observation, sit: Situation, shrunk: dict[int, OpponentStats],
 
 
 def _edge(sit: Situation, n: Numbers, v_type: str) -> tuple[str, float, float]:
-    """(class, value, big cut-off). Pre-flop unopened compares the hand with the opening range."""
     if sit.street == 0 and sit.raises_preflop == 0:
         value = n.open_range - n.percentile
         cut = n.open_range * (1 - OPEN_VALUE_SHARE)
@@ -334,8 +295,6 @@ def _edge(sit: Situation, n: Numbers, v_type: str) -> tuple[str, float, float]:
 
 def build_facts(obs: Observation, sit: Situation, stats: dict[int, OpponentStats],
                 shown: dict[int, tuple[int, int]] | None = None) -> Facts:
-    """stats: raw tracker stats for every opponent still in the hand.
-    shown: per player, (turn/river shoves shown two pair or better, shoves shown)."""
     shrunk = {p: shrink(s) for p, s in stats.items()}
     villain = pick_villain(sit, shrunk)
     v_range = villain_range(sit, villain, shrunk)
@@ -362,8 +321,6 @@ def build_facts(obs: Observation, sit: Situation, stats: dict[int, OpponentStats
 
 
 def cap_for(intent: str, sit: Situation, legal: dict[str, float]) -> float:
-    """max_invest for an intent (design section 6). Value and shove may use the whole stack:
-    the EV layer then sizes the bet, so it goes all-in only when this opponent calls enough."""
     c, pot = sit.to_call, sit.pot
     if intent == "fold":
         return 0.0

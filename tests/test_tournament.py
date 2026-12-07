@@ -17,8 +17,6 @@ from pokerbots.tournament import (
 
 
 class RecordingBot(RandomBot):
-    """Random play, but remembers every new_game / observe_result call."""
-
     def __init__(self) -> None:
         super().__init__()
         self.games: list[tuple[int, int]] = []

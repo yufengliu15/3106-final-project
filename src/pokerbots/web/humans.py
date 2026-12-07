@@ -1,17 +1,3 @@
-"""Human players for the live viewer.
-
-A HumanSeat is a Bot whose act() blocks the tournament thread until the
-browser posts a choice (POST /human/act). The Lobby holds everyone who joined;
-the tournament asks it for extra players at the start of every game and
-rotation (Tournament(extra_players=lobby.players)), so a human who joins
-mid-game is dealt in at the next rotation.
-
-Records published to the viewer's feed (never to the match log):
-    {"type": "seat", "human_id", "game_id", "player_id"}  -- seated in a game
-    {"type": "prompt", "human_id", "prompt_id", "game_id", "rotation_id",
-     "round_id", "player_id", "legal"}                     -- waiting for a choice
-"""
-
 from __future__ import annotations
 
 import secrets
@@ -21,7 +7,6 @@ from typing import Callable
 from pokerbots.core import CHECK, FOLD, Bot, Observation, RoundLog
 
 MAX_TABLE = 23
-"""RLCard deals 2 cards per player plus 5 board cards from one deck: 2 * 23 + 5 = 51."""
 MAX_NAME = 24
 
 
@@ -63,7 +48,6 @@ class HumanSeat(Bot):
         return choice
 
     def choose(self, prompt_id: object, action: str) -> str | None:
-        """Answer the pending prompt (HTTP thread). Returns an error, or None if accepted."""
         with self._cond:
             if self._pending is None or self._pending[0] != prompt_id:
                 return "not your turn: that decision is no longer open"
@@ -74,7 +58,6 @@ class HumanSeat(Bot):
         return None
 
     def leave(self) -> None:
-        """Check or fold every remaining decision; also answers an open prompt."""
         with self._cond:
             self.left = True
             self._cond.notify_all()
@@ -91,8 +74,6 @@ class HumanSeat(Bot):
 
 
 class Lobby:
-    """Every human who joined this run, by token. Thread-safe."""
-
     def __init__(self, publish: Callable[[dict], None], bot_seats: int) -> None:
         self._publish = publish
         self._max_humans = MAX_TABLE - bot_seats
@@ -100,7 +81,6 @@ class Lobby:
         self._seats: dict[str, HumanSeat] = {}  # by token
 
     def join(self, name: str) -> HumanSeat:
-        """Add a human; seated at the next game or rotation start. Raises ValueError when full."""
         name = " ".join(name.split())[:MAX_NAME] or "Player"
         with self._lock:
             if sum(not s.left for s in self._seats.values()) >= self._max_humans:
@@ -118,6 +98,5 @@ class Lobby:
             return self._seats.get(token)
 
     def players(self) -> list[tuple[str, Bot]]:
-        """Humans still playing, as Tournament extra players."""
         with self._lock:
             return [(s.name, s) for s in self._seats.values() if not s.left]

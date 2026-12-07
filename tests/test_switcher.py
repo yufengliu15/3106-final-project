@@ -1,5 +1,3 @@
-"""Switcher (#10): changes style at exactly every 50th rotation and logs it."""
-
 from __future__ import annotations
 
 from pokerbots.bots.simple import SwitcherBot

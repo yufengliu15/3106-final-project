@@ -1,14 +1,3 @@
-"""Fuzzy rule base for Bot B.
-
-Each rule is data: IF antecedent THEN consequent. Firing strength is ``min``
-over antecedent degrees. Five mutually exclusive rule groups govern all
-decision contexts: ``OPENING_RULES``, ``RERAISE_RULES``,
-``POSTFLOP_INITIATIVE_RULES``, ``POSTFLOP_DEFENSE_RULES``, and
-``STACK_CALL_RULES``. General baseline rules cover the full decision grid;
-targeted opponent, position, draw, and commitment rules smoothly shift the
-Mamdani centroid as their conditions turn on.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,8 +5,6 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Rule:
-    """One Mamdani rule. ``antecedent`` maps variable -> term name."""
-
     name: str
     antecedent: dict[str, str]
     consequent: str

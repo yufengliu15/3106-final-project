@@ -1,11 +1,3 @@
-"""Derived facts about the current decision, shared by every main bot.
-
-Observation.action_history has no street markers, so this module replays the
-betting (same order rules as RLCard) to recover who folded, who is all-in,
-street boundaries, raises per street and the last aggressor. Every bot may
-use it, so no bot knows more than another.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -51,8 +43,6 @@ _FALLBACK = {
 
 
 def legalize(action: str, legal) -> str:
-    """Closest legal action to `action` (safety net for rare spots, e.g. a
-    0-chip player facing a bet is offered only fold / all-in for 0)."""
     names = {a for a, _ in legal}
     if action in names:
         return action

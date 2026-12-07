@@ -1,5 +1,3 @@
-"""Selective showdown sampling for Bot B's opponent model."""
-
 from __future__ import annotations
 
 import random
@@ -25,12 +23,6 @@ class ShowdownEstimate:
 
 def selective_showdown(hole: tuple[str, str], board: tuple[str, ...], ranges: tuple[float, ...],
                        sims: int = 256) -> ShowdownEstimate:
-    """Showdown share and outright loss probability against individual ranges.
-
-    A fraction of 1.0 represents an unconditioned opponent. After the flop
-    the preferred range is based on made-hand rank on the visible board.
-    Draw future cards only after dealing all opponents without replacement.
-    """
     fractions = tuple(sorted(round(min(max(fraction, 0.05), 1.0), 2) for fraction in ranges[:MAX_OPP]))
     if not fractions:
         return ShowdownEstimate(1.0, 0.0)
@@ -120,7 +112,6 @@ def _showdown_share(hero: tuple[int, int], board: list[int], opponents: list[tup
 
 def _river_showdown(hero: tuple[int, int], board: tuple[int, ...], deck: tuple[int, ...],
                     pool: frozenset[tuple[int, int]]) -> ShowdownEstimate:
-    """Exact heads-up river equity under the same wide-tail mixture."""
     hero_rank = evaluate_cards(*hero, *board)
     ranked = _made_hand_ranks(deck, board)
     unweighted = RANGE_TAIL / len(ranked) if pool else 1.0 / len(ranked)

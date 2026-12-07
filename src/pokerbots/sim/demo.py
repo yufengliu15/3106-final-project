@@ -1,15 +1,3 @@
-"""Terminal demo: play no-limit hold'em by hand or against the bots.
-
-Run:
-    python -m pokerbots.sim.demo            # seed 0
-    python -m pokerbots.sim.demo --vs-bots --seed 42
-
-On every turn the full Observation for the player to act is printed, then you
-pick one of its legal actions (by number or by name). After each round the
-RoundLog is printed. Every round starts at 100 bb per player; positions rotate
-by one each round, like a rotation.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -31,8 +19,6 @@ def show(title: str, obj) -> None:
 
 
 class HumanBot(Bot):
-    """Prints the observation and asks the terminal for an action."""
-
     def new_game(self, game_id: int, player_id: int) -> None:
         pass
 
@@ -63,7 +49,7 @@ class HumanBot(Bot):
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Interactive terminal demo for poker bots.")
     parser.add_argument("--seed", type=int, default=0, help="seed of the first round")
     parser.add_argument("--vs-bots", action="store_true", help="play one seat against Bot B, Bot C, and CallingMachine")
     args = parser.parse_args(argv)

@@ -1,18 +1,3 @@
-"""Is bot X better than Bot C, or did it just get better cards?
-
-Uses the tournament harness, but plays every game twice with the same seed:
-once with Bot C listed first and once with the other bot listed first. That
-swaps their seats and hole cards while everything else stays the same, so
-lucky cards mostly cancel out. Many seeds are played in parallel.
-
-For each opponent it prints Bot C's average chip lead in big blinds (positive
-means Bot C won), a 95% confidence interval, and whether the lead is
-statistically significant (one-sided t-test, Holm-corrected when several
-opponents or settings are tested).
-
-    python -m pokerbots.bots.ml.eval2 --models models/bot_c --vs your.module:YourBot --om both
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -34,7 +19,6 @@ def _c_class(model_dir: str, use_opp: bool):
 
 
 def _opp_class(name: str, use_opp: bool):
-    """Any "module:Class" bot, e.g. pokerbots.bots.simple:RandomBot."""
     import importlib
     mod, cls = name.split(":")
     base = getattr(importlib.import_module(mod), cls)

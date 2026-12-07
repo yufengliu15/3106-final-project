@@ -1,13 +1,3 @@
-"""Bot A: crisp rule-based expert system (design: private/bot_a).
-
-Four forward-chaining layers per decision:
-    0. compute  -- numbers (facts.py)
-    1. classify -- crisp facts (facts.py)
-    2. rules    -- first matching rule sets an intent and its max_invest cap (rules.py)
-    3. act      -- EV picks among legal actions under the cap; a seeded roll
-                   breaks near-ties (within DELTA of the best EV)
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict, deque
@@ -28,8 +18,6 @@ SHOWN_WINDOW = 50          # shown shoves kept per player, like the tracker's ro
 
 @dataclass(frozen=True)
 class Decision:
-    """What act() computed, kept for explain()."""
-
     action: str
     facts: Facts
     rule: Rule
@@ -40,7 +28,6 @@ class Decision:
 
 
 def pick(candidates: dict[str, float], roll: float) -> tuple[str, tuple[str, ...]]:
-    """Keep actions within DELTA of the best EV; the roll chooses among them."""
     best = max(candidates.values())
     # Fold is exactly 0 EV, so rolling it against a +EV action only gives chips away.
     survivors = tuple(a for a in ACTIONS if a in candidates and candidates[a] >= best - DELTA
@@ -49,8 +36,6 @@ def pick(candidates: dict[str, float], roll: float) -> tuple[str, tuple[str, ...
 
 
 class CrispBot(Bot):
-    """Crisp rule-based main bot. Only reads ``core`` + ``opponents``."""
-
     name = "CrispBot"
 
     def __init__(self, use_opponent_model: bool = True) -> None:

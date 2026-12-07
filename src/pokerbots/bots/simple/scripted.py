@@ -1,12 +1,3 @@
-"""Scripted opponents from proposal Section 4.
-
-"Plays the top x% of starting hands" = hole cards in equity.top_range(x).
-A playable hand is played all the way: aggressive bots raise whenever they
-can, passive bots check/call. Unplayable hands check when free, else fold.
-Decisions depend only on the observation (no hidden state), except for the
-Switcher's current style.
-"""
-
 from __future__ import annotations
 
 import random
@@ -69,10 +60,6 @@ class CallingMachineBot(ScriptedBot):
 
 
 class SwitcherBot(Bot):
-    """Switches to a different non-random style at every multiple of `period`
-    rotations (obs.rotation_id). `switches` logs (rotation_id, style name) for
-    the starting style and every switch, so #19 can measure recovery time."""
-
     STYLES = (TightAggressiveBot, TightPassiveBot, LooseAggressiveBot,
               CallingMachineBot, AlwaysAllInBot)
 

@@ -1,16 +1,3 @@
-"""Equity calculator shared by every bot (proposal milestone Nov 9-15).
-
-- preflop_equity(hole, n_opp): table lookup, 169 classes x 1..9 opponents,
-  precomputed by Monte Carlo (build_preflop_table) and stored in data/.
-- equity(hole, board, n_opp, ...): Monte Carlo against n random hands, or
-  against hands drawn from a top-x% range (range-weighted equity).
-- top_range(pct): the set of starting-hand classes making up the best pct of
-  combos, ordered by pre-flop equity vs 2 random opponents. The scripted bots
-  use this as "plays the top x% of starting hands".
-
-Equity = P(win) + P(tie) / (number of players tied), against all opponents.
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,16 +28,11 @@ WEIGHT_COPIES = 100  # sampling resolution: weight 1.0 = 100 copies of a combo, 
 
 @lru_cache(maxsize=None)
 def to_ph(card: str) -> int:
-    """RLCard "HA" -> phevaluator integer id."""
     return _PhCard(card[1] + card[0].lower()).id_
 
 
 def simulate(hole: tuple[str, str], board: tuple[str, ...], n_opp: int, sims: int,
              rng: random.Random, opp_combos: tuple[tuple[int, int], ...] | None = None) -> float:
-    """Monte Carlo equity of `hole` on `board` vs `n_opp` opponents.
-
-    opp_combos: phevaluator card-id pairs the opponents are drawn from (any two cards if None).
-    """
     if n_opp <= 0:
         return 1.0
     known = {to_ph(c) for c in (*hole, *board)}
@@ -120,7 +102,6 @@ def _all_combos() -> tuple[tuple[int, int], ...]:
 
 
 def _draw_outs(c: tuple[int, int], board_t: list[int]) -> int:
-    """Rough outs for flush and straight draws that use a hole card (phevaluator ids: rank = id // 4)."""
     cards = (c[0], c[1], *board_t)
     outs = sum(9 for s in range(4)
                if sum(x % 4 == s for x in cards) == 4 and s in (c[0] % 4, c[1] % 4))
@@ -140,13 +121,6 @@ def _draw_outs(c: tuple[int, int], board_t: list[int]) -> int:
 
 def _weighted(combos: tuple[tuple[int, int], ...], hole: tuple[str, ...], board: tuple[str, ...],
               pct: float) -> tuple[tuple[int, int], ...]:
-    """`combos` re-weighted for an action that keeps about the strongest `pct` of hands.
-
-    Effective hand strength EHS = HS + (1 - HS) * Ppot, with HS the share of all hands we
-    beat on this board and Ppot a rule-of-4/2 estimate from draw outs. The weight ramps
-    from LOW_WEIGHT at EHS = 1 - pct - sigma to 1 at 1 - pct + sigma. Weights become
-    repeated copies, so uniform sampling from the result is weighted sampling.
-    """
     known = {to_ph(c) for c in (*hole, *board)}
     board_t = [to_ph(c) for c in board]
     everyone = sorted(_ph_eval(a, b, *board_t) for a, b in _all_combos() if a not in known and b not in known)
@@ -170,7 +144,6 @@ def _weighted(combos: tuple[tuple[int, int], ...], hole: tuple[str, ...], board:
 # --- Pre-flop table -----------------------------------------------------------
 
 def build_preflop_table(sims: int = 3000, seed: int = 0, processes: int = 1) -> dict[str, list[float]]:
-    """{class: [equity vs 1 opp, ..., vs 9 opps]} by Monte Carlo."""
     classes = all_hand_classes()
     jobs = [(cls, sims, seed) for cls in classes]
     if processes > 1:
@@ -211,14 +184,12 @@ def preflop_equity(hole: tuple[str, str], n_opp: int) -> float:
 
 @lru_cache(maxsize=1)
 def hand_order() -> tuple[str, ...]:
-    """The 169 classes, strongest first (equity vs 2 random opponents)."""
     table = _preflop_table()
     return tuple(sorted(table, key=lambda c: -table[c][1]))
 
 
 @lru_cache(maxsize=None)
 def top_range(pct: float) -> frozenset[str]:
-    """Classes making up the best `pct` (0-1) of the 1326 combos."""
     target = pct * 1326
     out, total = [], 0
     for cls in hand_order():
@@ -231,7 +202,6 @@ def top_range(pct: float) -> frozenset[str]:
 
 @lru_cache(maxsize=None)
 def hand_percentile(cls: str) -> float:
-    """Fraction of combos at least as strong as this class: AA ~ 0.005, 72o = 1.0."""
     total = 0
     for c in hand_order():
         total += class_combos(c)
@@ -244,7 +214,6 @@ def hand_percentile(cls: str) -> float:
 
 @lru_cache(maxsize=200_000)
 def _equity_cached(hole, board, n_opp, sims, ranges) -> float:
-    """ranges = (range_pct, strength_pct), both already normalised by the callers."""
     range_pct, strength_pct = ranges
     key = (hole, board, n_opp, range_pct) + ((strength_pct,) if strength_pct is not None else ())
     rng = random.Random(zlib.crc32(repr(key).encode()))
@@ -255,7 +224,6 @@ def _equity_cached(hole, board, n_opp, sims, ranges) -> float:
 
 
 def _clamp_pct(pct: float | None) -> float | None:
-    """Round to 0.01 in [0.05, 1]; 1 (everything) becomes None."""
     if pct is None:
         return None
     pct = round(min(max(pct, 0.05), 1.0), 2)
@@ -266,12 +234,6 @@ _SIMS_OVERRIDE: list[int] = []
 
 
 class fast_equity:
-    """Context manager: cap Monte Carlo sims (used inside #18 rollouts, where
-    thousands of simulated decisions would otherwise dominate the run time).
-
-        with fast_equity(40): ...
-    """
-
     def __init__(self, sims: int) -> None:
         self.sims = sims
 
@@ -284,20 +246,11 @@ class fast_equity:
 
 def equity(hole: tuple[str, str], board: tuple[str, ...], n_opp: int,
            sims: int = 200, range_pct: float | None = None) -> float:
-    """Equity vs n_opp opponents. Pre-flop without a range uses the table.
-
-    range_pct: if given (0-1), opponents hold hands from the top range_pct of
-    starting hands (e.g. their VPIP), otherwise any two cards. Deterministic
-    for the same arguments, so bots behave the same in rollouts and replays.
-    """
     return _equity(hole, board, n_opp, sims, (range_pct, None))
 
 
 def equity_after_action(hole: tuple[str, str], board: tuple[str, ...], n_opp: int,
                         range_pct: float | None, strength_pct: float | None) -> float:
-    """equity() with 200 sims, where post-flop the opponents keep only the strongest
-    strength_pct of their range on this board (e.g. what is left after a raise).
-    Pre-flop, or with strength_pct None, it equals equity()."""
     return _equity(hole, board, n_opp, 200, (range_pct, strength_pct if board else None))
 
 

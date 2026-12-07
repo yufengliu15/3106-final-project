@@ -1,5 +1,3 @@
-"""Observable betting context and research-inspired equity inputs for Bot B."""
-
 from __future__ import annotations
 
 from math import prod
@@ -22,7 +20,6 @@ def _with_prior(value: float, prior: float, rounds: int) -> float:
 
 
 def _preflop_callers(obs: Observation, opponents: dict[int, OpponentStats], bettor: int) -> list[int]:
-    """Opponents in the hand who have matched the bettor's preflop bet or gone all-in."""
     contribs = dict.fromkeys(obs.positions, 0.0)
     if len(obs.positions) > 1:
         contribs[obs.positions[0]] = 0.5
@@ -38,7 +35,6 @@ def _preflop_callers(obs: Observation, opponents: dict[int, OpponentStats], bett
 
 def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, OpponentStats],
                      stack_call: bool) -> tuple[float, ShowdownEstimate | None, int]:
-    """Unconditional equity, action-conditioned showdown estimate, and active opponent count."""
     count = len(opponents)
     raw_equity = equity(obs.hole_cards, obs.community_cards, count)
     bettor = sit.last_aggressor
@@ -87,7 +83,6 @@ def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, Oppo
 
 
 def opening_ratio(obs: Observation, sit: Situation) -> float:
-    """Starting-hand percentile divided by the opening range at this seat."""
     opponents = len(sit.opponents_in_hand)
     players_behind = sum(pid in sit.opponents_in_hand
                          for pid in obs.positions[sit.seat + 1:] + obs.positions[:min(sit.seat, 2)])
@@ -100,7 +95,6 @@ def opening_ratio(obs: Observation, sit: Situation) -> float:
 
 
 def stack_call_price(obs: Observation, sit: Situation, loss_probability: float) -> float:
-    """Price of a stack-capped call, with the bust penalty weighted by loss."""
     # Only matched contributions belong to pots the caller can win.
     contributions = dict.fromkeys(obs.positions, 0.0)
     for pid, _action, amount in obs.action_history:
@@ -119,7 +113,6 @@ def stack_call_price(obs: Observation, sit: Situation, loss_probability: float) 
 
 
 def fold_equity(sit: Situation, opponents: dict[int, OpponentStats]) -> float:
-    """Estimated chance that a small raise wins the pot immediately."""
     if not opponents or sit.allin_opponents or len(opponents) > 2:
         return 0.0
     fe = prod(_with_prior(stats.fold_to_raise, PRIOR.fold_to_raise, stats.rounds)
@@ -137,13 +130,11 @@ def is_stack_call(legal: dict[str, float]) -> bool:
 
 
 def postflop_position(sit: Situation) -> float:
-    """Postflop positional advantage in [0, 1] from remaining actors."""
     active = max(1, len(sit.opponents_in_hand) - sit.allin_opponents)
     return min(1.0, max(0.0, 1.0 - sit.left_to_act / active))
 
 
 def raise_commitment(legal: dict[str, float], sit: Situation) -> float:
-    """Effective-stack share committed by the smallest legal raise above to_call."""
     raises = [cost for action, cost in legal.items()
               if action in AGGRESSIVE and cost > sit.to_call + 1e-9]
     if not raises:
@@ -164,7 +155,6 @@ def _straight_draw_ranks(hole_ranks: set[int], board_ranks: set[int]) -> set[int
 
 
 def draw_potential(hole: tuple[str, str], board: tuple[str, ...]) -> float:
-    """Normalized postflop draw outs in [0, 1] on flop and turn."""
     if len(board) not in (3, 4):
         return 0.0
     cards = hole + board
