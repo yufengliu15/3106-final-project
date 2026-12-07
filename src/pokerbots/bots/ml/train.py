@@ -1,17 +1,3 @@
-"""Train Bot C on the rollout-labelled dataset (labeller.py).
-
-    python -m pokerbots.bots.ml.train --data data/v2 --out models/bot_c --kind ev
-
-- Train / validation / test split by game_id (70/15/15), never by round.
-- Opponent-model dropout: on a random DROPOUT share of training rows, the
-  opponent columns are replaced by their opponent-model-off copies (off__*),
-  so the model is sensible with the model on and off.
-- Ensemble of SEEDS members, each trained on a game-level bootstrap.
-- kind "clf": weighted multiclass (v1 objective); kind "ev": one regressor per
-  action predicting its rollout EV (argmax over legal actions at play time).
-- Reports accuracy and regret with the opponent model on and off.
-"""
-
 from __future__ import annotations
 
 import argparse

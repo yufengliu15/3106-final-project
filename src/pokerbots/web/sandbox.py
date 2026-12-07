@@ -1,19 +1,3 @@
-"""Play mode for the live viewer: humans against the tournament bots.
-
-Plain hold'em, not the tournament format:
-    - every hand is dealt from a new seed (no rotations, no repeated deals);
-    - the button moves one seat each hand and stacks carry over;
-    - a player on 0 chips is out at once;
-    - a game ends when one player is left or after config.rotations hands.
-
-Humans (or any extra players) are seated at the start of the next hand after
-they join. Nothing is written to disk: run it with config.log_file = None.
-
-Records reuse the tournament's types so the page renders them unchanged:
-rotation_id = hand number, round_id = 0, and a "rotation" record after every
-hand holds the stacks and who busted.
-"""
-
 from __future__ import annotations
 
 from typing import Callable, Sequence
@@ -66,8 +50,6 @@ class Sandbox(Tournament):
         return self._finish_game(game_id, ids, names, stacks, eliminated_in, hand)
 
     def _seat_extras(self, game_id, bots, names, stacks, live) -> list[int]:
-        """Seat every extra player not yet at this game's table (busted players
-        count as at the table) at the end of the seat order. Returns their IDs."""
         if self.extra_players is None:
             return []
         seated = []

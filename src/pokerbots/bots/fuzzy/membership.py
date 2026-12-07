@@ -1,21 +1,3 @@
-"""Fuzzy membership functions for Bot B.
-
-All sets are triangular or trapezoidal on a named universe.
-
-- Hand strength is showdown equity adjusted for field size. Unadjusted
-  showdown equity identifies dominant (near-nut) hands; preflop equity
-  guides 3-betting and calling when facing a preflop raise.
-- pot odds 0-1 is ``to_call / (pot + to_call)`` (see ``core.situation``).
-  A half-pot bet lays ~0.25, a pot bet ~0.33; above ~0.35 is expensive.
-- looseness 0-1 is VPIP (bettor's when facing a bet, else table mean).
-- aggression 0-10 is raises/calls ratio (bettor's when facing a bet, else
-  table mean), capped at 10 like Bot C's features.
-- sample 0-50 is tracked rounds (bettor's when facing a bet, else table min),
-  smoothly activating opponent rules via ``large`` as observations grow.
-- position 0-1 measures remaining postflop actors; draw 0-1 measures
-  normalized outs on flop/turn; commitment 0-1 measures smallest-raise risk.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,8 +5,6 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Triangular:
-    """Triangle with feet ``a < b`` and peak ``c`` (``a < c < b``)."""
-
     a: float
     c: float
     b: float
@@ -39,11 +19,6 @@ class Triangular:
 
 @dataclass(frozen=True)
 class Trapezoidal:
-    """0 below ``a``, ramp to 1 at ``b``, flat to ``c``, down to 0 at ``d``.
-
-    ``a == b`` makes a left shoulder, ``c == d`` a right shoulder.
-    """
-
     a: float
     b: float
     c: float
@@ -159,5 +134,4 @@ OUTPUT_SETS: dict[str, Triangular] = {
 
 
 def fuzzify(variable: str, x: float) -> dict[str, float]:
-    """Membership degree of crisp ``x`` in every term of ``variable``."""
     return {term: mf.degree(x) for term, mf in INPUT_SETS[variable].items()}

@@ -1,6 +1,3 @@
-"""#8: AlwaysAllInBot returns all-in from any observation and plays 1,000
-rounds through the simulator with no illegal actions."""
-
 from __future__ import annotations
 
 import random

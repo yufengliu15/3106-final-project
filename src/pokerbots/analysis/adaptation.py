@@ -1,13 +1,3 @@
-"""Experiment 2 (proposal): how fast each main bot adapts to the Switcher.
-
-Heads-up, one main bot against one SwitcherBot. A rotation is two rounds on the
-same seed with the seats swapped, and both players start every round at 100 bb,
-so nobody busts and only the strategies matter. The Switcher changes style
-every `period` rotations. Each run is done with the opponent model on and off.
-
-    python -m pokerbots.analysis.adaptation --seeds 8 --rotations 300 --workers 8 --out adaptation.json
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -28,7 +18,6 @@ STACK = 100.0
 
 
 def run(bot_name: str, om: bool, seed: int, rotations: int, period: int) -> dict:
-    """Play one run; return the main bot's chip change per rotation and the switch points."""
     me = MAIN[bot_name](use_opponent_model=om)
     sw = SwitcherBot(period=period)
     bots = {ME: me, SW: sw}
@@ -50,7 +39,7 @@ def run(bot_name: str, om: bool, seed: int, rotations: int, period: int) -> dict
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description="Run opponent adaptation experiment against SwitcherBot.")
     parser.add_argument("--seeds", type=int, default=8)
     parser.add_argument("--rotations", type=int, default=300)
     parser.add_argument("--period", type=int, default=50)

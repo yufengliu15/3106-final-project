@@ -1,9 +1,3 @@
-"""AlwaysAllInBot (#8): goes all-in every time it can act.
-
-all_in is offered whenever the player has chips to put in. In the rare spot
-where it is not offered (nothing left to bet), it checks, or calls.
-"""
-
 from __future__ import annotations
 
 from pokerbots.core import ALL_IN, CALL, CHECK, Bot, Observation, RoundLog

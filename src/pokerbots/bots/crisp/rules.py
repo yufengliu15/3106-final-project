@@ -1,5 +1,3 @@
-"""Bot A layer 2: the rule base as data, in priority order (first match wins)."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -53,6 +51,5 @@ RULES: tuple[Rule, ...] = (
 
 
 def fire(facts: Facts) -> tuple[Rule, str]:
-    """Forward-chain over the priority list; R8 always matches."""
     rule = next(r for r in RULES if r.when(facts))
     return rule, rule.then(facts)
