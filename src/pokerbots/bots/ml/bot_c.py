@@ -1,16 +1,3 @@
-"""Bot C: supervised machine-learning agent (#3).
-
-An ensemble of LightGBM models, trained by train.py on #18's rollout labels,
-scores the six actions from the shared feature vector; Bot C plays the
-highest-scoring legal action. The shipped model (models/bot_c, kind "ev") has
-one regressor per action predicting its rollout EV in bb; kind "clf" is a
-multiclass classifier per member. No reinforcement learning: the
-model is fixed at play time and only the shared opponent tracker changes.
-
-explain(): exact TreeSHAP attributions (LightGBM pred_contrib) for the
-chosen action -- the features that pushed the model toward it the most.
-"""
-
 from __future__ import annotations
 
 import json
@@ -120,7 +107,6 @@ class MLBot(Bot):
         return ACTIONS[best]
 
     def attributions(self, top: int = 5) -> list[tuple[str, float, float]]:
-        """[(feature, value, SHAP contribution toward the chosen action)]."""
         if self._last is None:
             return []
         x, best, _, f = self._last
@@ -154,7 +140,6 @@ class MLBot(Bot):
         return mean, std
 
     def scores(self, x: np.ndarray) -> np.ndarray:
-        """Ensemble-averaged class probabilities ("clf") or action EVs ("ev")."""
         if self.kind == "ev":
             return np.mean([[m[i].predict(x, num_threads=1)[0] for i in range(len(ACTIONS))] for m in self.members],
                            axis=0)
@@ -181,7 +166,6 @@ def slim_model(text: str) -> str:
 
 
 def save_model(booster: lgb.Booster, path: Path, num_iteration: int | None = None) -> None:
-    """Write `path` (name ending .txt.xz) in the compact format above."""
     path.write_bytes(lzma.compress(slim_model(booster.model_to_string(num_iteration=num_iteration)).encode()))
 
 
@@ -192,7 +176,6 @@ def _booster(path: Path) -> lgb.Booster:
 
 
 def _load(d: Path):
-    """bot_c_features.json plus bot_c_meta.json (kind, member files, shrink)."""
     cols = json.loads((d / "bot_c_features.json").read_text())
     meta = json.loads((d / "bot_c_meta.json").read_text())
     if meta["kind"] == "ev":

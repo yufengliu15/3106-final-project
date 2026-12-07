@@ -1,10 +1,3 @@
-"""Bot C feature vector (#3), built only from the Observation and the shared
-opponent tracker, so Bot C knows exactly what Bots A and B know.
-
-use_opponent_model=False replaces every opponent statistic with the
-population prior (experiment 3 ablation).
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -62,7 +55,6 @@ def _hand_features(hole, board) -> dict[str, float]:
 
 
 def _shrunk(s: OpponentStats, k: float) -> OpponentStats:
-    """Blend stats toward the population prior by sample size: w = n / (n + k)."""
     if k <= 0 or s.rounds == 0:
         return s
     w = s.rounds / (s.rounds + k)
@@ -82,8 +74,6 @@ def opponent_columns(cols) -> list[str]:
 
 def features(obs: Observation, tracker: OpponentTracker, use_opponent_model: bool = True,
              shrink: float = 0.0) -> dict[str, float]:
-    """shrink > 0 (Bot C v2): stats are blended toward PRIOR by n / (n + shrink) and
-    an `om` flag column says whether the opponent model is on."""
     sit = analyse(obs)
     me = obs.player_id
 
@@ -147,7 +137,6 @@ def features(obs: Observation, tracker: OpponentTracker, use_opponent_model: boo
 
 
 def feature_names(shrink: float = 0.0) -> list[str]:
-    """Stable column order (taken from a dummy observation)."""
     from pokerbots.core import CALL, FOLD
     obs = Observation(("SA", "HK"), (), 1.5, 1, (1, 2), (99.5, 99.0), (),
                       ((FOLD, 0.0), (CALL, 0.5)), 0, 0, 0)

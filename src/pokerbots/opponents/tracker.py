@@ -1,21 +1,3 @@
-"""Opponent stats tracker (#17): shared counting code for every main bot.
-
-Counts per player ID over a sliding window of the last `window` rounds that
-player was dealt into. Bots read the stats their own way; the tracker only
-counts. Update it from observe_result(); reset() on new_game().
-
-Stats (all fractions 0-1 except aggression):
-    vpip           -- voluntarily put chips in pre-flop (call/raise/all-in, not the BB check)
-    pfr            -- raised (or shoved) pre-flop
-    aggression     -- (raises + all-ins) / calls over all streets
-    fold_to_raise  -- folds / times the player acted facing a raise on that street
-    call_to_raise  -- calls / times the player acted facing a raise on that street
-    raise_to_raise -- re-raises (incl. all-in) / times the player acted facing a raise
-    allin_rate     -- rounds with an all-in
-    showdown_rate  -- rounds reaching showdown / rounds with VPIP
-    rounds         -- rounds observed (sample size)
-"""
-
 from __future__ import annotations
 
 from collections import deque

@@ -1,15 +1,3 @@
-"""Issue #15 spike: can RLCard support our table-state design?
-
-Uses RLCard directly (no pokerbots code). Checks the hooks the simulator will
-rely on:
-
-- blinds/stacks/dealer set per round via game attributes before reset()
-- rebuilding with fewer players after a bust
-- chip conservation within a round
-- same seed -> same deal
-- short-stack all-in via CHECK_CALL
-"""
-
 from __future__ import annotations
 
 import random
@@ -24,10 +12,6 @@ BIG_BLIND = 100
 
 
 def make_table(stacks: list[int], seed: int):
-    """Build a fresh env for one round, the way the simulator will.
-
-    The attributes must be set before reset(): init_game() reads them there.
-    """
     n = len(stacks)
     env = rlcard.make("no-limit-holdem", config={"game_num_players": n, "seed": seed})
     game = env.game
@@ -61,7 +45,6 @@ def test_hooks_set_blinds_and_stacks(n):
 
 
 def test_rebuild_after_bust_keeps_mapping():
-    """Seat 3 busts at 8 players; the next round is built with the 7 survivors."""
     ids = [1000 + i for i in range(8)]
     stacks = {pid: 10_000 for pid in ids}
     busted = ids[3]
@@ -116,8 +99,6 @@ def test_same_seed_same_deal():
 
 
 def test_short_stack_all_in_is_check_call():
-    """Stack below the amount to call: RLCard offers only FOLD / CHECK_CALL,
-    and CHECK_CALL puts in exactly the stack."""
     stacks = [10_000, 10_000, 60, 10_000]  # index 2 acts first, faces a 100-chip BB
     _, game = make_table(stacks, seed=3)
     assert game.game_pointer == 2

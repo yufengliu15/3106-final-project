@@ -1,13 +1,3 @@
-"""Plays exactly one round (one hand) of no-limit hold'em on RLCard.
-
-The tournament builds a new Simulator for every round and passes in everything
-that carries between rounds (positions, stacks, seed, IDs). The simulator asks
-each bot to act, translates actions to and from RLCard, and returns a RoundLog.
-
-Units: bots and logs use big blinds (bb); RLCard uses whole chips with
-1 bb = CHIPS_PER_BB chips. Conversion happens only in this module.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -40,8 +30,7 @@ BIG_BLIND_CHIPS = CHIPS_PER_BB
 
 
 class IllegalActionError(Exception):
-    """A bot returned an action that was not in its legal_actions.
-    Not caught by the simulator: the run is meant to end."""
+    pass
 
 
 def bb_to_chips(bb: float) -> int:
@@ -53,15 +42,6 @@ def chips_to_bb(chips: float) -> float:
 
 
 def settle_pots(in_chips: Sequence[int], hands: Sequence[Sequence[str] | None]) -> list[int]:
-    """Chip change per seat after splitting the main pot and side pots.
-
-    `hands[i]` is seat i's hole + board card indices, or None if it folded.
-    Each pot layer is won by the best hand among the players who put that
-    layer in (folded chips stay in the pot); ties split it, and an odd chip
-    goes to the winner closest to the left of the button (lowest seat, SB first).
-    RLCard's judger ranks hands once over everyone, so when the overall winner
-    is all-in it hands every side pot back to its contributors instead.
-    """
     live = [i for i, h in enumerate(hands) if h is not None]
     won = [0] * len(in_chips)
     levels = sorted({in_chips[i] for i in live})
@@ -84,32 +64,10 @@ def settle_pots(in_chips: Sequence[int], hands: Sequence[Sequence[str] | None]) 
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Opaque saved state at a decision point (for #18).
-
-    Holders keep it and pass it back to Simulator.from_snapshot(); they must
-    not look inside -- it contains RLCard objects.
-    """
-
     _sim: "Simulator"
 
 
 class Simulator:
-    """One round of play.
-
-    Typical use (tournament):
-        log = Simulator(bots, positions, stacks, seed, game_id, rotation_id, round_id).play()
-
-    Step-by-step use (#18 rollouts):
-        sim = Simulator(...)
-        while not sim.is_over():
-            obs = sim.observation()
-            snap = sim.snapshot()          # whenever #18 wants one
-            sim.step(bots[obs.player_id].act(obs))
-        ...
-        rollout = Simulator.from_snapshot(snap, bots, seed=k)
-        log = rollout.play()
-    """
-
     def __init__(
         self,
         bots: Mapping[int, Bot],
@@ -165,7 +123,6 @@ class Simulator:
         return self.positions[self._game.game_pointer]
 
     def observation(self) -> Observation:
-        """What the player to act sees right now."""
         self._require_not_over()
         game = self._game
         seat = game.game_pointer
@@ -188,15 +145,12 @@ class Simulator:
         )
 
     def hole_cards(self) -> dict[int, tuple[str, str]]:
-        """Every player's hole cards, keyed by player ID. For observers (live
-        viewer, logs); never pass this to a bot."""
         return {pid: tuple(c.get_index() for c in p.hand)
                 for pid, p in zip(self.positions, self._game.players, strict=True)}
 
     # --- Playing ---------------------------------------------------------------
 
     def step(self, action: str) -> None:
-        """Apply one action for the current player."""
         self._require_not_over()
         game = self._game
         seat = game.game_pointer
@@ -220,7 +174,6 @@ class Simulator:
         self._skip_all_in_players()
 
     def play(self) -> RoundLog:
-        """Ask the bots to act until the round ends, then return its log."""
         while not self.is_over():
             obs = self.observation()
             self.step(self.bots[obs.player_id].act(obs))
@@ -263,7 +216,6 @@ class Simulator:
     # --- Snapshots (#18) -------------------------------------------------------
 
     def snapshot(self) -> Snapshot:
-        """Save the current decision point. Does not change this simulator."""
         self._require_not_over()
         saved = copy.copy(self)
         saved.bots = {}
@@ -279,16 +231,6 @@ class Simulator:
         seed: int,
         hands: Mapping[int, tuple[str, str]] | None = None,
     ) -> "Simulator":
-        """Continue a round from a snapshot with new bots.
-
-        Every card the player to act at the snapshot cannot see -- all other
-        players' hole cards and the undealt deck (future board) -- is shuffled
-        and re-dealt with `seed`, so a rollout never sees the true future.
-
-        hands: optional {player_id: (card, card)} fixing some opponents' hole
-        cards (e.g. a re-deal consistent with their actions, #18). They must
-        be cards the player to act cannot see; the rest is shuffled as above.
-        """
         sim = copy.copy(snapshot._sim)
         sim.bots = bots
         sim._actions = list(snapshot._sim._actions)
@@ -300,7 +242,6 @@ class Simulator:
         return sim
 
     def unseen_cards(self) -> tuple[str, ...]:
-        """Cards the player to act cannot see (others' hands + undealt deck)."""
         game = self._game
         viewer = game.game_pointer
         out = [c.get_index() for c in game.dealer.deck]
@@ -312,7 +253,6 @@ class Simulator:
     # --- Internals -------------------------------------------------------------
 
     def _legal(self) -> dict[str, tuple[int, Action]]:
-        """Our legal actions for the player to act: name -> (cost in chips, RLCard action)."""
         game = self._game
         seat = game.game_pointer
         rnd = game.round
@@ -348,13 +288,6 @@ class Simulator:
         return STREETS[self._game.stage.value]
 
     def _skip_all_in_players(self) -> None:
-        """RLCard's turn order only skips folded players, so it can hand the turn
-        to an all-in player. They have no decision: pass for them (0 chips),
-        without asking the bot or logging an action.
-
-        A blind that takes a player's whole stack leaves them at 0 chips but
-        still ALIVE (RLCard only sets ALLIN inside an action), so skip on 0 chips
-        left; the pass then marks them ALLIN the same way an all-in action does."""
         game = self._game
         while not game.is_over():
             player = game.players[game.game_pointer]

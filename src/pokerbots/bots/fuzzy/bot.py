@@ -1,12 +1,3 @@
-"""Bot B: pure Mamdani fuzzy rule-based poker bot (issue #2).
-
-Mamdani fuzzy system: shared inputs are fuzzified (``membership.py``), a
-human-readable 5-group rule base (``rules.py``) fires with ``min`` AND,
-consequents are clipped and ``max``-aggregated, and centroid defuzzification
-alone produces the aggression score 0-1 (``inference.py``). The score picks
-the action on fixed bands; the nearest legal action is used when absent.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -59,7 +50,6 @@ _ACTION_BANDS = {FOLD: 0, CHECK: 1, CALL: 1, RAISE_HALF_POT: 2, RAISE_POT: 3, AL
 
 
 def score_to_action(score: float, to_call: float) -> str:
-    """Map an aggression score to the issue's action bands."""
     if score < FOLD_BELOW:
         return FOLD
     if score < PASSIVE_BELOW:
@@ -72,7 +62,6 @@ def score_to_action(score: float, to_call: float) -> str:
 
 
 def nearest_legal_action(action: str, legal: dict[str, float]) -> str:
-    """Choose the nearest legal aggression band, breaking ties downward."""
     if action in legal:
         return action
     bands = _ACTION_BANDS
@@ -87,7 +76,6 @@ def _clamp(x: float, lo: float, hi: float) -> float:
 
 
 def _opponent_profile(sit: Situation, opponents: dict[int, OpponentStats]) -> tuple[float, float, float]:
-    """Extract (looseness, aggression, sample) from bettor when facing a bet, else table field."""
     if sit.to_call > 0 and sit.last_aggressor in opponents:
         bettor = opponents[sit.last_aggressor]
         return bettor.vpip, bettor.aggression, float(bettor.rounds)
@@ -100,7 +88,6 @@ def _opponent_profile(sit: Situation, opponents: dict[int, OpponentStats]) -> tu
 
 
 def _select_rules(sit: Situation, stack_call: bool) -> tuple[str, tuple[Rule, ...]]:
-    """Select the active Mamdani rule group for the current betting state."""
     if stack_call:
         return "stack_call", STACK_CALL_RULES
     if sit.street > 0:
@@ -114,8 +101,6 @@ def _select_rules(sit: Situation, stack_call: bool) -> tuple[str, tuple[Rule, ..
 
 @dataclass(frozen=True)
 class Decision:
-    """What act() computed, kept for explain()."""
-
     action: str
     desired: str
     rule_group: str
@@ -127,8 +112,6 @@ class Decision:
 
 
 class FuzzyBot(Bot):
-    """Fuzzy-logic main bot. Only reads ``core`` + ``opponents``."""
-
     name = "FuzzyBot"
 
     def __init__(self, use_opponent_model: bool = True) -> None:
@@ -202,7 +185,6 @@ class FuzzyBot(Bot):
         return action
 
     def term_support(self) -> dict[str, float]:
-        """Maximum firing strength per fuzzy output term."""
         if self._last is None:
             return {}
         support: dict[str, float] = {}
@@ -212,7 +194,6 @@ class FuzzyBot(Bot):
         return support
 
     def action_support(self) -> dict[str, float]:
-        """Maximum rule strength per action band before legal fallback."""
         if self._last is None:
             return {}
         support = dict.fromkeys(ACTIONS, 0.0)

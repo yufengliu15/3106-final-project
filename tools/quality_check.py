@@ -1,20 +1,3 @@
-"""Quality ratchet: fail if any metric is worse than the local baseline
-(.quality/baseline.json, created on the first run).
-
-    python tools/quality_check.py            # affected tests only (pytest-testmon)
-    python tools/quality_check.py --full     # whole test suite
-    python tools/quality_check.py --init     # (re)write the baseline from the current state
-
-Metrics (lower is better unless noted):
-    lint            ruff findings (rules in pyproject.toml), incl. security + complexity
-    dead_code       vulture findings
-    duplication     pylint duplicate-code findings
-    test_count      number of test functions         (higher is better: tests can't vanish)
-    assert_count    number of asserts in tests/      (higher is better: tests can't be hollowed)
-    failing_tests   tests failing (known failures are recorded, new ones fail the check)
-
-Improvements tighten the baseline automatically, so quality can only go up.
-"""
 from __future__ import annotations
 
 import argparse
@@ -70,7 +53,6 @@ def test_shape() -> tuple[int, int]:
 
 
 def run_tests(full: bool) -> tuple[set[str], set[str], str]:
-    """Return (failed, passed) node ids and pytest's tail output."""
     with tempfile.TemporaryDirectory() as tmp:
         xml = Path(tmp) / "junit.xml"
         args = [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={xml}"]
@@ -92,7 +74,6 @@ def run_tests(full: bool) -> tuple[set[str], set[str], str]:
 
 
 def bucket(line: str) -> str:
-    """Group a finding by file + rule so line-number shifts don't matter."""
     path = line.split(":", 1)[0]
     rule = line.split(" ")[1] if " " in line else ""
     return f"{path} {rule}"
@@ -106,7 +87,6 @@ def buckets(lines: list[str]) -> dict[str, int]:
 
 
 def regressions(metric: str, lines: list[str], base: dict) -> list[str]:
-    """Only the findings in (file, rule) groups that grew since the baseline."""
     old = base.get("buckets", {}).get(metric, {})
     grown = {b for b, n in buckets(lines).items() if n > old.get(b, 0)}
     return [ln for ln in lines if bucket(ln) in grown][:40]
@@ -155,7 +135,6 @@ def main() -> int:
 
 
 def compare(cur: dict, detail: dict, base: dict, tests: tuple[set, set, str]) -> tuple[list[str], list[str]]:
-    """Compare against the baseline; tighten `base` in place for every improvement."""
     failed, passed, tail = tests
     known = set(base.get("failing_tests", []))
     errors: list[str] = []

@@ -4,7 +4,7 @@ Newest run first. Written by `pokerbots.tournament` and `pokerbots.web`.
 
 ## Overall: 10 game(s), 2026-12-05 22:46
 
-Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0 · log `roundlogs\2026-12-05_22-37-15.jsonl`
+Rotations 100 · seats 10 · stack 100 bb · k 1 · mode eval · seed 0
 
 | # | Bot | Seats | Mean stack | Mean elim rot |
 |---:|---|---:|---:|---:|

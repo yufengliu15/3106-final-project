@@ -1,5 +1,3 @@
-"""Tests for #18 (rollout labeller) and the pieces Bot C relies on."""
-
 from __future__ import annotations
 
 import random
@@ -40,7 +38,6 @@ def _first_learner_decision(seed: int, learner: int = 55):
 
 
 def test_labels_do_not_depend_on_the_true_future():
-    """Same snapshot + same labeller RNG, different true hidden cards -> same label."""
     found = _first_learner_decision(seed=3)
     assert found is not None
     sim, obs, bots, hist = found
@@ -106,7 +103,6 @@ def test_always_all_in_only_legal():
 
 
 def test_v2_mixed_continuation_ignores_true_future():
-    """Mixed continuation (D5) keeps the no-peeking property."""
     found = _first_learner_decision(seed=4)
     sim, obs, bots, hist = found
     snap = sim.snapshot()

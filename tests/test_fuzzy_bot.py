@@ -1,5 +1,3 @@
-"""Tests for Bot B (issue #2): fuzzification, Mamdani inference and FuzzyBot."""
-
 from __future__ import annotations
 
 import time

@@ -33,8 +33,6 @@ class RandomBot(Bot):
 
 
 class FixedBot(RandomBot):
-    """Always plays `action` if legal, else the first legal action."""
-
     def __init__(self, action: str) -> None:
         self.action = action
 
@@ -53,7 +51,6 @@ def make_sim(stacks, seed=0, bots=None, ids=None):
 
 
 def test_ten_thousand_random_rounds():
-    """Done-when: 10,000 rounds with 8 random bots, chips conserved every round."""
     rng = random.Random(15)
     bots = {pid: RandomBot(rng) for pid in IDS}
     for seed in range(10_000):
@@ -116,7 +113,6 @@ def test_short_stack_sees_only_all_in_for_its_stack():
 
 @pytest.mark.parametrize("stacks", [[100.0, 0.01, 100.0, 100.0], [0.3, 0.6, 100.0, 100.0]])
 def test_player_all_in_from_blind_is_never_asked(stacks):
-    """A blind that takes the whole stack is an all-in: no decision, still in the hand."""
     asked = []
 
     class Recorder(FixedBot):

@@ -1,21 +1,3 @@
-"""Live tournament viewer.
-
-    PYTHONPATH=src .venv/bin/python -m pokerbots.web --games 1 --rotations 20
-    open http://localhost:8765/
-
-Nothing runs until the page picks a mode (POST /start):
-    watch -- the tournament (same bots as `python -m pokerbots.tournament`),
-             with its match log and LEADERBOARD.md entry;
-    play  -- humans against the same bots in a sandbox (sandbox.py): fresh
-             cards every hand, no rotations, nothing written to disk.
-
-The run happens in a background thread and every event streams to live.html
-over server-sent events: the deal with everyone's hole cards, every decision
-with the bot's explain(), round results, stacks and game results. The page
-buffers the stream, so you can pause, step back and replay while it runs.
-Humans are HumanSeat bots (humans.py) and can join only in play mode.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -48,8 +30,6 @@ MAX_BODY = 4096
 
 
 class Feed:
-    """Append-only event list shared by the tournament thread and every client."""
-
     def __init__(self) -> None:
         self.events: list[str] = []
         self.done = False
@@ -74,8 +54,6 @@ class Feed:
 
 
 def display_path(path: Path | None) -> str | None:
-    """Log path as the page shows it: relative to the repo root when inside it,
-    so the copied jq command runs from the project root."""
     if path is None:
         return None
     path = Path(path).resolve()
@@ -83,16 +61,12 @@ def display_path(path: Path | None) -> str | None:
 
 
 def observe(feed: Feed, record: dict) -> None:
-    """Tournament observer: every record goes to the page; showdown rounds also
-    get each shown hand's name and best five cards for the result screen."""
     if record["type"] == "round" and record["showdown_cards"]:
         record = {**record, "hands": showdown_hands(record["community_cards"], record["showdown_cards"])}
     feed.add(record)
 
 
 class Session:
-    """One server run: waits for the page to pick watch or play, then runs it once."""
-
     def __init__(self, config: TournamentConfig, play_seed: int) -> None:
         self.config = config
         self.play_seed = play_seed
@@ -104,7 +78,6 @@ class Session:
         self.feed.add({"type": "hello", "run_id": self.run_id})
 
     def choose(self, mode: str) -> tuple[bool, str | None]:
-        """(this call picked the mode, error). Choosing the mode already running is fine."""
         with self._lock:
             if self.mode is None:
                 self.mode = mode
@@ -138,7 +111,6 @@ class Session:
 
 
 def read_json(headers, rfile) -> dict | None:
-    """A POST body that is a JSON object of at most MAX_BODY bytes, else None."""
     length = headers.get("Content-Length") or "0"
     if not length.isdigit() or int(length) > MAX_BODY:
         return None
@@ -162,7 +134,6 @@ def join_request(session: Session, body: dict) -> tuple[int, dict]:
 
 
 def start_request(session: Session, body: dict) -> tuple[int, dict]:
-    """Pick the mode. Play also joins the caller as a human before the first deal."""
     mode = body.get("mode")
     if mode not in MODES:
         return 400, {"error": f"mode must be one of {MODES}"}
@@ -176,7 +147,6 @@ def start_request(session: Session, body: dict) -> tuple[int, dict]:
 
 
 def post_request(session: Session, path: str, body: dict | None) -> tuple[int, dict]:
-    """POST /start and /human/{join,act,leave}: (HTTP status, JSON reply). body None = unreadable."""
     if body is None:
         return 400, {"error": f"expected a JSON object of at most {MAX_BODY} bytes"}
     if path == "/start":
@@ -187,7 +157,6 @@ def post_request(session: Session, path: str, body: dict | None) -> tuple[int, d
 
 
 def seat_request(session: Session, path: str, body: dict) -> tuple[int, dict]:
-    """/human/act and /human/leave, for the human holding body["token"]."""
     found: HumanSeat | None = session.lobby.get(str(body.get("token", "")))
     if found is None:
         return 404, {"error": "unknown player (was the server restarted?)"}
@@ -260,7 +229,7 @@ def make_handler(session: Session) -> type[BaseHTTPRequestHandler]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description="Start the live browser viewer for the poker table.")
     add_tournament_args(parser, default_games=1)
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
