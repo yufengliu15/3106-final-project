@@ -85,27 +85,36 @@ def print_results(results) -> None:
               f"  mean elim rotation={row.mean_eliminated_in:.1f}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--games", type=int)
+def add_tournament_args(parser: argparse.ArgumentParser, *, default_games: int | None = None) -> None:
+    """Register shared tournament configuration flags on an ArgumentParser."""
+    parser.add_argument("--games", type=int, default=default_games)
     parser.add_argument("--rotations", type=int)
     parser.add_argument("--seats", type=int)
     parser.add_argument("--stack", type=float, help="starting stack in bb")
     parser.add_argument("--k", type=float)
     parser.add_argument("--mode", choices=["dev", "eval"])
     parser.add_argument("--seed", type=int, help="base seed")
-    parser.add_argument("--log-file", type=Path)
-    parser.add_argument("--no-logs", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument("--log-file", type=Path, help="JSONL match log (default roundlogs/<date>_<time>.jsonl)")
+    parser.add_argument("--no-logs", action="store_true", help="do not write a match log")
 
+
+def config_from_args(args: argparse.Namespace) -> TournamentConfig:
+    """Build a TournamentConfig from parsed CLI arguments."""
     overrides = {
         "games": args.games, "rotations": args.rotations, "seats": args.seats,
         "starting_stack": args.stack, "k": args.k, "mode": args.mode, "base_seed": args.seed,
     }
     config = dataclasses.replace(DEFAULT_CONFIG, **{k: v for k, v in overrides.items() if v is not None})
-
     if not args.no_logs:
         config = dataclasses.replace(config, log_file=default_log_path(args.log_file))
+    return config
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_tournament_args(parser)
+    args = parser.parse_args()
+    config = config_from_args(args)
 
     start = time.perf_counter()
     results = Tournament(config).run()

@@ -28,7 +28,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from pokerbots.tournament import Tournament, TournamentConfig
-from pokerbots.tournament.__main__ import DEFAULT_CONFIG, ROUNDLOGS_DIR, default_log_path, prepend_leaderboard
+from pokerbots.tournament.__main__ import (
+    ROUNDLOGS_DIR,
+    add_tournament_args,
+    config_from_args,
+    prepend_leaderboard,
+)
 from pokerbots.web.hands import showdown_hands
 from pokerbots.web.humans import HumanSeat, Lobby
 from pokerbots.web.sandbox import Sandbox
@@ -256,25 +261,10 @@ def make_handler(session: Session) -> type[BaseHTTPRequestHandler]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--games", type=int, default=1)
-    parser.add_argument("--rotations", type=int)
-    parser.add_argument("--seats", type=int)
-    parser.add_argument("--stack", type=float, help="starting stack in bb")
-    parser.add_argument("--k", type=float)
-    parser.add_argument("--mode", choices=["dev", "eval"])
-    parser.add_argument("--seed", type=int, help="base seed")
-    parser.add_argument("--log-file", type=Path, help="JSONL match log (default roundlogs/<date>_<time>.jsonl)")
-    parser.add_argument("--no-logs", action="store_true", help="do not write a match log")
+    add_tournament_args(parser, default_games=1)
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-
-    overrides = {
-        "games": args.games, "rotations": args.rotations, "seats": args.seats,
-        "starting_stack": args.stack, "k": args.k, "mode": args.mode, "base_seed": args.seed,
-    }
-    config = dataclasses.replace(DEFAULT_CONFIG, **{k: v for k, v in overrides.items() if v is not None})
-    if not args.no_logs:
-        config = dataclasses.replace(config, log_file=default_log_path(args.log_file))
+    config = config_from_args(args)
 
     session = Session(config, play_seed=args.seed if args.seed is not None else secrets.randbelow(2**31))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(session))
