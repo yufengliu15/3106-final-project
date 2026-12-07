@@ -1,9 +1,3 @@
-"""RandomBot: picks a uniformly random legal action.
-
-Seeded from (game_id, player_id) in new_game(), so a tournament with the same
-config and base seed plays identically.
-"""
-
 from __future__ import annotations
 
 import random

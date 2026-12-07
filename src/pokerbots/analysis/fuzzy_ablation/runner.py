@@ -1,5 +1,3 @@
-"""Deterministic multi-worker runner for Bot B ablation Experiments 1-3."""
-
 from __future__ import annotations
 
 import os
@@ -30,23 +28,17 @@ from pokerbots.tournament.tournament import SEED_RANGE
 
 
 class FuzzyOmOn(FuzzyBot):
-    """FuzzyBot with opponent modeling enabled."""
-
     def __init__(self) -> None:
         super().__init__(use_opponent_model=True)
 
 
 class FuzzyOmOff(FuzzyBot):
-    """FuzzyBot with opponent modeling disabled."""
-
     def __init__(self) -> None:
         super().__init__(use_opponent_model=False)
 
 
 @dataclass(frozen=True)
 class AblationConfig:
-    """Configuration for Experiments 1-3."""
-
     seeds: int = 8
     rotations: int = 20
     switcher_rotations: int = 150
@@ -76,8 +68,6 @@ class AblationConfig:
 
 @dataclass(frozen=True)
 class TournamentBotRow:
-    """Per-bot summary across Experiment 1 duplicate/rotated games."""
-
     bot: str
     seats: int
     seeds_present: int
@@ -88,8 +78,6 @@ class TournamentBotRow:
 
 @dataclass(frozen=True)
 class TournamentReport:
-    """Experiment 1: Chip tournament with FuzzyBot, CrispBot, MLBot, SCRIPTED_POOL."""
-
     seeds: int
     rotations: int
     games: int
@@ -100,8 +88,6 @@ class TournamentReport:
 
 @dataclass(frozen=True)
 class OmAblationReport:
-    """Experiment 3: Paired duplicate-seat OM-on vs OM-off vs SCRIPTED_POOL."""
-
     seeds: int
     rotations: int
     games: int
@@ -117,8 +103,6 @@ class OmAblationReport:
 
 @dataclass(frozen=True)
 class SwitcherWindowRow:
-    """Post-switch bb/rotation comparison across a named rotation window."""
-
     window: str
     rotations_count: int
     om_on: MeanSummary
@@ -128,8 +112,6 @@ class SwitcherWindowRow:
 
 @dataclass(frozen=True)
 class RecoveryMetrics:
-    """Recovery speed and cumulative post-switch gain across switch events."""
-
     events_total: int
     on_recovered: int
     off_recovered: int
@@ -144,8 +126,6 @@ class RecoveryMetrics:
 
 @dataclass(frozen=True)
 class SwitcherReport:
-    """Experiment 2: Switcher adaptation across rotations (100 bb fixed stacks)."""
-
     seeds: int
     rotations: int
     period: int
@@ -160,8 +140,6 @@ class SwitcherReport:
 
 @dataclass(frozen=True)
 class AblationReport:
-    """Combined output of Experiments 1-3."""
-
     config: dict[str, Any]
     tournament: TournamentReport | None
     om_ablation: OmAblationReport | None
@@ -290,7 +268,6 @@ def _aggregate_tournament(cfg: AblationConfig, raw_rows: list[Any], elapsed: flo
 
 
 def run_chip_tournament(cfg: AblationConfig) -> TournamentReport:
-    """Run Experiment 1: duplicate/rotated games with FuzzyBot, CrispBot, MLBot, and SCRIPTED_POOL."""
     t0 = time.perf_counter()
     jobs = [
         _TournamentJob(
@@ -373,7 +350,6 @@ def _aggregate_om(cfg: AblationConfig, raw_rows: list[Any], elapsed: float) -> O
 
 
 def run_om_ablation(cfg: AblationConfig) -> OmAblationReport:
-    """Run Experiment 3: paired duplicate-seat OM-on vs OM-off against SCRIPTED_POOL."""
     t0 = time.perf_counter()
     jobs = [
         _OmPairJob(
@@ -558,7 +534,6 @@ def _aggregate_switcher(cfg: AblationConfig, raw_rows: list[Any], elapsed: float
 
 
 def run_switcher_adaptation(cfg: AblationConfig) -> SwitcherReport:
-    """Run Experiment 2: Switcher adaptation with fixed 100 bb stacks per rotation."""
     t0 = time.perf_counter()
     jobs = [
         _SwitcherJob(
@@ -577,7 +552,6 @@ def run_switcher_adaptation(cfg: AblationConfig) -> SwitcherReport:
 
 
 def run_ablation(cfg: AblationConfig) -> AblationReport:
-    """Run configured Bot B ablation experiments and return structured results."""
     cfg.validate()
     tournament = None if cfg.skip_tournament else run_chip_tournament(cfg)
     om_ablation = run_om_ablation(cfg)

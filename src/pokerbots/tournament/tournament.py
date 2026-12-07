@@ -1,30 +1,3 @@
-"""Runs games and keeps score.
-
-Loop: game -> rotation -> round. The simulator plays one round; everything
-that carries between rounds (stacks, seating, seeds, eliminations) lives here.
-
-Rotation rules (docs/tournament.md):
-    - x = live players. The rotation has x rounds, all from the same card seed
-      and the same starting stacks.
-    - Player i (in seat order) sits at index (i + r) % x in round r, so every
-      player plays every position exactly once on the same deal.
-    - Next starting stack = truncated average of the x ending stacks, where an
-      ending stack of 0 counts as -k * S (S = this rotation's starting stack).
-    - Average <= 0 -> eliminated for the rest of the game.
-
-All randomness (player IDs, simple-bot draws, seating, eval-mode card seeds)
-comes from one random.Random(base_seed), drawn in a fixed order, so the same
-config always gives the same results.
-
-Observer (live viewer, pokerbots.web): an optional callable receives every log
-record, plus "round_start" (everyone's hole cards) and "action" (the acting
-bot's observation, choice and explain()) records that are never written to
-the log file.
-
-Subclasses (the live viewer's play mode, pokerbots.web.sandbox) reuse the
-seating, observer and logging internals with a different game loop.
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,11 +19,8 @@ SEED_RANGE = 2**31
 class PlayerResult:
     player_id: int
     bot: str
-    """Bot class name."""
     final_stack: float
-    """bb at the end of the game; 0 if eliminated."""
     eliminated_in: int | None
-    """Rotation the player was eliminated after; None if still alive."""
 
 
 @dataclass(frozen=True)
@@ -58,7 +28,6 @@ class GameResult:
     game_id: int
     rotations_played: int
     standings: tuple[PlayerResult, ...]
-    """Best first: by final stack, then later elimination (alive beats any)."""
 
 
 @dataclass(frozen=True)
@@ -67,11 +36,9 @@ class OverallRow:
     appearances: int
     mean_final_stack: float
     mean_eliminated_in: float
-    """Survivors count as rotations_played + 1 for that game."""
 
 
 def rotation_average(start_chips: int, ending_chips: list[int], k: float) -> int:
-    """Next starting stack in chips. A bust (0) counts as -k * start."""
     values = [e if e > 0 else -k * start_chips for e in ending_chips]
     return math.trunc(sum(values) / len(values))
 
@@ -108,7 +75,6 @@ class Tournament:
         self._out: IO[str] | None = None
 
     def run(self) -> list[GameResult]:
-        """Play every game, writing all of them to config.log_file (if set)."""
         self._out = self._open_log()
         try:
             for game_id in range(1, self.config.games + 1):
@@ -155,7 +121,6 @@ class Tournament:
     # --- Internals -------------------------------------------------------------
 
     def _finish_game(self, game_id, ids, names, stacks, eliminated_in, played) -> GameResult:  # noqa: PLR0913, PLR0917
-        """Rank everyone who played (stacks in chips) and log the result."""
         standings = rank(
             [PlayerResult(pid, names[pid], stacks[pid] / CHIPS_PER_BB, eliminated_in.get(pid)) for pid in ids],
             played,
@@ -165,8 +130,6 @@ class Tournament:
         return result
 
     def _seat_bots(self, game_id: int) -> tuple[list[int], dict[int, Bot], dict[int, str], list[int]]:
-        """Main bots + random simple bots, fresh IDs, random seat order; every bot
-        gets new_game(). Returns (ids, bots, names, seat_order)."""
         cfg, rng = self.config, self.rng
         classes = list(cfg.main_bots) + [
             rng.choice(cfg.simple_bots) for _ in range(cfg.seats - len(cfg.main_bots))
@@ -195,7 +158,6 @@ class Tournament:
         return endings
 
     def _play_hand(self, sim: Simulator, bots: dict[int, Bot]) -> RoundLog:
-        """Play one round, log it, and show the result to every bot (eliminated ones too)."""
         log = self._play_round(sim, bots) if self.observer else sim.play()
         self._emit({"type": "round", **asdict(log)})
         for bot in bots.values():
@@ -203,7 +165,6 @@ class Tournament:
         return log
 
     def _play_round(self, sim: Simulator, bots: dict[int, Bot]) -> RoundLog:
-        """Simulator.play(), reporting the deal and every decision to the observer."""
         observer = self.observer
         observer({"type": "round_start", "game_id": sim.game_id, "rotation_id": sim.rotation_id,
                   "round_id": sim.round_id, "seed": sim.seed, "positions": list(sim.positions),

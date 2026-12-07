@@ -1,5 +1,3 @@
-"""Statistical summary helpers for Bot B ablation experiments."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -11,8 +9,6 @@ from scipy import stats
 
 @dataclass(frozen=True)
 class MeanSummary:
-    """Sample mean with 95% bootstrap confidence interval."""
-
     mean: float
     ci_lo: float
     ci_hi: float
@@ -22,8 +18,6 @@ class MeanSummary:
 
 @dataclass(frozen=True)
 class PairedSummary:
-    """Paired difference summary with bootstrap CI and t-test p-values."""
-
     label: str
     mean: float
     ci_lo: float
@@ -35,7 +29,6 @@ class PairedSummary:
 
 
 def bootstrap_ci(values: Sequence[float] | np.ndarray, n_boot: int = 10_000, seed: int = 0) -> tuple[float, float]:
-    """Return the (2.5%, 97.5%) percentile bootstrap CI for the sample mean."""
     arr = np.asarray(values, dtype=float)
     if arr.size == 0:
         return 0.0, 0.0
@@ -49,7 +42,6 @@ def bootstrap_ci(values: Sequence[float] | np.ndarray, n_boot: int = 10_000, see
 
 
 def paired_pvalues(values: Sequence[float] | np.ndarray) -> tuple[float, float]:
-    """Return (one-sided greater, two-sided) p-values against mean 0."""
     arr = np.asarray(values, dtype=float)
     if arr.size < 2:
         return 1.0, 1.0
@@ -66,7 +58,6 @@ def paired_pvalues(values: Sequence[float] | np.ndarray) -> tuple[float, float]:
 
 
 def summarize_mean(values: Sequence[float] | np.ndarray) -> MeanSummary:
-    """Compute mean, 95% bootstrap CI, sample std, and count."""
     arr = np.asarray(values, dtype=float)
     if arr.size == 0:
         return MeanSummary(0.0, 0.0, 0.0, 0.0, 0)
@@ -76,7 +67,6 @@ def summarize_mean(values: Sequence[float] | np.ndarray) -> MeanSummary:
 
 
 def summarize_paired(label: str, diffs: Sequence[float] | np.ndarray) -> PairedSummary:
-    """Summarize paired seed-level differences (positive favors first bot)."""
     arr = np.asarray(diffs, dtype=float)
     lo, hi = bootstrap_ci(arr)
     p_one, p_two = paired_pvalues(arr)

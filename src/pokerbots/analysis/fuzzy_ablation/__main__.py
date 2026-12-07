@@ -1,9 +1,3 @@
-"""CLI entry point for Bot B ablation benchmarks (Proposal Experiments 1-3).
-
-    python -m pokerbots.analysis.fuzzy_ablation
-    python -m pokerbots.analysis.fuzzy_ablation --seeds 8 --rotations 20
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -103,7 +97,7 @@ def _print_switcher(rep: SwitcherReport) -> None:
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description="Run fuzzy bot ablation experiments.")
     parser.add_argument("--seeds", type=int, default=8, help="number of base seeds (default: 8)")
     parser.add_argument("--rotations", type=int, default=20, help="rotations per game for Exp 1 & 3 (default: 20)")
     parser.add_argument("--switcher-rotations", type=int, default=150, help="rotations for Exp 2 Switcher (default: 150)")

@@ -1,5 +1,3 @@
-"""Bot B ablation and adaptation benchmark suite (Proposal Experiments 1-3)."""
-
 from __future__ import annotations
 
 from pokerbots.analysis.fuzzy_ablation.runner import (

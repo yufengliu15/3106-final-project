@@ -19,7 +19,6 @@ def obs(legal):
 
 
 def act_in_thread(seat, observation):
-    """Run seat.act() like the tournament thread does; returns (thread, result list)."""
     out = []
     thread = threading.Thread(target=lambda: out.append(seat.act(observation)), daemon=True)
     thread.start()

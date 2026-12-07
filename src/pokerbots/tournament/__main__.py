@@ -1,13 +1,3 @@
-"""Run a tournament from the command line.
-
-    python -m pokerbots.tournament                      # default config, logs to roundlogs/<date>_<time>.jsonl
-    python -m pokerbots.tournament --mode dev --games 2 --rotations 20
-
-Every finished run adds its overall standings to the top of LEADERBOARD.md.
-
-Edit DEFAULT_CONFIG below to change which bots sit at the table.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -30,7 +20,6 @@ LEADERBOARD_TITLE = "# Leaderboard\n\nNewest run first. Written by `pokerbots.to
 
 
 def default_log_path(explicit: Path | None = None) -> Path:
-    """The --log-file path, or a new timestamped file in roundlogs/."""
     return explicit or ROUNDLOGS_DIR / f"{datetime.now():%Y-%m-%d_%H-%M-%S}.jsonl"
 
 
@@ -41,7 +30,6 @@ DEFAULT_CONFIG = TournamentConfig(
 
 
 def _bb(x: float) -> str:
-    """Same rounding as the viewer's fmt(): to 0.01 first, then no decimals from 100 bb up, else one."""
     x = round(x, 2)
     return f"{x:.0f}" if abs(x) >= 100 else f"{x:.1f}"
 
@@ -53,7 +41,6 @@ def _repo_relative(path: Path) -> str:
 
 
 def prepend_leaderboard(results, config: TournamentConfig, path: Path = LEADERBOARD_PATH) -> None:
-    """Put this run's overall standings at the top of LEADERBOARD.md."""
     when = f"{datetime.now():%Y-%m-%d %H:%M}"
     lines = [
         f"## Overall: {len(results)} game(s), {when}",
@@ -86,7 +73,6 @@ def print_results(results) -> None:
 
 
 def add_tournament_args(parser: argparse.ArgumentParser, *, default_games: int | None = None) -> None:
-    """Register shared tournament configuration flags on an ArgumentParser."""
     parser.add_argument("--games", type=int, default=default_games)
     parser.add_argument("--rotations", type=int)
     parser.add_argument("--seats", type=int)
@@ -99,7 +85,6 @@ def add_tournament_args(parser: argparse.ArgumentParser, *, default_games: int |
 
 
 def config_from_args(args: argparse.Namespace) -> TournamentConfig:
-    """Build a TournamentConfig from parsed CLI arguments."""
     overrides = {
         "games": args.games, "rotations": args.rotations, "seats": args.seats,
         "starting_stack": args.stack, "k": args.k, "mode": args.mode, "base_seed": args.seed,
@@ -111,7 +96,7 @@ def config_from_args(args: argparse.Namespace) -> TournamentConfig:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description="Run the poker bot tournament.")
     add_tournament_args(parser)
     args = parser.parse_args()
     config = config_from_args(args)

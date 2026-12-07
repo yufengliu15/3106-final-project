@@ -1,35 +1,3 @@
-"""Bot C training-data generator: rollout labeller (#18).
-
-Runs ordinary tournaments (same seating, rotation and stack rules as the
-evaluation) with one *learner* seat: a fixed policy (a scripted bot or the
-current Bot C model) plus epsilon exploration. At a
-sample of the learner's decisions it:
-
-1. builds the feature vector (features.py) from what the learner can see;
-2. for every legal action, plays the rest of the round K times from the
-   simulator snapshot and records the learner's result;
-3. labels the decision with the action of highest mean value.
-
-Rollouts:
-- Re-deal everything the learner cannot see, never the true future.
-- Opponents' hole cards are re-dealt consistently with their actions so far:
-  a candidate hand is kept only if the opponent's own act() reproduces every
-  action it took this round with that hand (each player decides from public
-  info + its own cards, so players are sampled independently). Falls back
-  to a uniform hand after MAX_TRIES and flags the row.
-- Common random numbers: rollout j uses the same re-deal for every action.
-- The learner's later decisions are played by a policy drawn from cont_pool
-  (no exploration); opponents play as themselves (deep copies, so their
-  state is untouched) or, with probability P_SWAP, as a swap_pool bot.
-- Value = learner's chip change in bb, and a round that ends on 0 chips is
-  scored like the tournament does (-k * starting stack, decision D1).
-- K starts at K_MIN and grows to K_MAX while the best two actions are within
-  one standard error of each other.
-
-Usage:
-    python -m pokerbots.bots.ml.labeller --out data/botc --workers 16 --jobs 400
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -61,15 +29,10 @@ BUST_K = 1.0
 
 
 class LearnerBot:
-    """Learner seat: one fixed policy for the whole game plus epsilon-random
-    legal actions, so the data covers states the policy alone would avoid.
-    Built by learner_class(); kept stochastic-flagged for the re-deal check."""
+    pass
 
 
 def learner_class(policy_cls, epsilon: float = 0.15):
-    """The learner always has an opponent tracker (the features need one); a
-    policy without its own, e.g. a scripted bot, gets one fed here."""
-
     def __init__(self):
         policy_cls.__init__(self)
         self.rng = random.Random(0)
@@ -99,7 +62,6 @@ def learner_class(policy_cls, epsilon: float = 0.15):
 
 
 def _consistent_hand(bot, history, used: set[str], unseen: list[str], rng: random.Random):
-    """Sample a hand for one opponent that reproduces its recorded actions."""
     stochastic = isinstance(bot, (RandomBot, LearnerBot))
     for _ in range(MAX_TRIES):
         a, b = rng.sample(unseen, 2)
@@ -116,7 +78,6 @@ def _consistent_hand(bot, history, used: set[str], unseen: list[str], rng: rando
 
 
 def _with_state(bot, src, pid):
-    """Give a fresh continuation bot the seat and opponent tracker of `src`."""
     bot.player_id = pid
     if hasattr(src, "tracker"):
         bot.tracker = copy.deepcopy(src.tracker)
@@ -126,12 +87,6 @@ def _with_state(bot, src, pid):
 def label_decision(snap, obs: Observation, bots: dict, histories: dict, learner_id: int,
                    start_stack: float, rng: random.Random, cont_pool=None, swap_pool=None,
                    k_max: int = K_MAX) -> dict:
-    """Mean value of every legal action from this snapshot.
-
-    cont_pool: zero-arg factories for the learner's own continuation (one drawn per
-    call; default: a copy of the learner seat itself). swap_pool: factories an
-    opponent may continue as (prob P_SWAP per rollout, same for every action:
-    common random numbers); None = opponents always continue as themselves."""
     actions = [a for a, _ in obs.legal_actions]
     rollout_bots = {pid: copy.deepcopy(b) for pid, b in bots.items()}
     if cont_pool:
@@ -205,8 +160,6 @@ def label_decision(snap, obs: Observation, bots: dict, histories: dict, learner_
 
 
 class LabellingSimulator(Simulator):
-    """Simulator whose play() labels a sample of the learner's decisions."""
-
     collector: "Collector"
 
     def play(self):
@@ -258,9 +211,6 @@ class Collector:
 
 
 def _setup(worker: int, collector: "Collector"):
-    """Tables: a random-policy learner and the current Bot C, scripted fill;
-    random starting stack. Returns (main_bots, stack). Bot C is a fixed model
-    here (decision D5), so using it as a policy is not RL."""
     from pokerbots.bots.ml.bot_c import MLBot
 
     rng = random.Random(f"v2-{worker}")
@@ -276,7 +226,6 @@ def _setup(worker: int, collector: "Collector"):
 
 
 def run_worker(args) -> str:
-    """Play `games` games with a learner seat; write one parquet file."""
     worker, games, rotations, out_dir, sample_rate = args[:5]
     import pandas as pd
 
@@ -312,7 +261,7 @@ def run_worker(args) -> str:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(description="Generate rollout training labels for Bot C.")
     p.add_argument("--out", type=Path, default=Path("data/botc"))
     p.add_argument("--workers", type=int, default=os.cpu_count())
     p.add_argument("--jobs", type=int, default=16, help="one game per job, one parquet file per job")
