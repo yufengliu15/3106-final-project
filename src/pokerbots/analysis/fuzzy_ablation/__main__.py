@@ -61,7 +61,7 @@ def _print_om_ablation(rep: OmAblationReport) -> None:
 
 
 def _print_switcher(rep: SwitcherReport) -> None:
-    switches = ", ".join(str(s) for s in rep.switch_rotations) or "none"
+    switches = ", ".join(map(str, rep.switch_rotations)) or "none"
     print(
         f"\n=== Exp 2: Switcher Adaptation ({rep.seeds} duplicate pairs = {rep.games} games, "
         f"{rep.rotations} fixed-100bb rotations, switches=[{switches}], {rep.elapsed_sec:.2f}s) ==="

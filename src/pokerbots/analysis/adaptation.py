@@ -46,9 +46,17 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    jobs = [(b, om, s, args.rotations, args.period) for b in MAIN for om in (True, False) for s in range(args.seeds)]
+    bots, oms, seeds = [], [], []
+    for b in MAIN:
+        for om in (True, False):
+            for s in range(args.seeds):
+                bots.append(b)
+                oms.append(om)
+                seeds.append(s)
+    rotations = [args.rotations] * len(bots)
+    periods = [args.period] * len(bots)
     with ProcessPoolExecutor(args.workers) as pool:
-        results = list(pool.map(run, *zip(*jobs)))
+        results = list(pool.map(run, bots, oms, seeds, rotations, periods))
     args.out.write_text(json.dumps(results))
     print(f"{len(results)} runs written to {args.out}")
 

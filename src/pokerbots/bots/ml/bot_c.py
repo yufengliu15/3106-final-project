@@ -18,6 +18,8 @@ MODEL_DIR = Path(__file__).resolve().parents[4] / "models" / "bot_c"
 
 
 class MLBot(Bot):
+    """Bot C: a LightGBM model trained on rollout labels picks the action."""
+
     name = "BotC"
     _cache: dict = {}
 
@@ -140,10 +142,17 @@ class MLBot(Bot):
         return mean, std
 
     def scores(self, x: np.ndarray) -> np.ndarray:
-        if self.kind == "ev":
-            return np.mean([[m[i].predict(x, num_threads=1)[0] for i in range(len(ACTIONS))] for m in self.members],
-                           axis=0)
-        return np.mean([m.predict(x, num_threads=1)[0] for m in self.members], axis=0)
+        predictions = []
+        for member in self.members:
+            if self.kind == "ev":
+                # one regressor per action
+                row = []
+                for i in range(len(ACTIONS)):
+                    row.append(member[i].predict(x, num_threads=1)[0])
+                predictions.append(row)
+            else:
+                predictions.append(member.predict(x, num_threads=1)[0])
+        return np.mean(predictions, axis=0)
 
 
 # Model files are stored as xz-compressed LightGBM text with the fields that
@@ -160,7 +169,10 @@ def slim_model(text: str) -> str:
             continue
         if line.startswith(("leaf_value=", "internal_value=")):
             k, v = line.split("=", 1)
-            line = k + "=" + " ".join(f"{float(x):.7g}" for x in v.split())
+            rounded = []
+            for x in v.split():
+                rounded.append(f"{float(x):.7g}")
+            line = k + "=" + " ".join(rounded)
         out.append(line)
     return "\n".join(out) + "\n"
 
@@ -179,7 +191,9 @@ def _load(d: Path):
     cols = json.loads((d / "bot_c_features.json").read_text())
     meta = json.loads((d / "bot_c_meta.json").read_text())
     if meta["kind"] == "ev":
-        members = [[_booster(d / f) for f in files] for files in meta["members"]]
+        members = []
+        for files in meta["members"]:
+            members.append([_booster(d / f) for f in files])
     else:
         members = [_booster(d / f) for f in meta["members"]]
     return meta["kind"], members, cols, float(meta.get("shrink", 0.0)), meta

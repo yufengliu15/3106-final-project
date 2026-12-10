@@ -134,4 +134,8 @@ OUTPUT_SETS: dict[str, Triangular] = {
 
 
 def fuzzify(variable: str, x: float) -> dict[str, float]:
-    return {term: mf.degree(x) for term, mf in INPUT_SETS[variable].items()}
+    """Degree of membership of x in every term of the given input variable."""
+    degrees = {}
+    for term, mf in INPUT_SETS[variable].items():
+        degrees[term] = mf.degree(x)
+    return degrees

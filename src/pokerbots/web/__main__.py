@@ -96,7 +96,9 @@ class Session:
                        "seats": config.seats, "starting_stack": config.starting_stack, "k": config.k,
                        "base_seed": config.base_seed, "log_file": display_path(config.log_file),
                        "run_id": self.run_id})
-        observer = lambda record: observe(self.feed, record)  # noqa: E731
+        def observer(record: dict) -> None:
+            observe(self.feed, record)
+
         try:
             if watch:
                 prepend_leaderboard(Tournament(config, observer=observer).run(), config)

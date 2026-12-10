@@ -58,14 +58,23 @@ def overall_leaderboard(results: list[GameResult]) -> tuple[OverallRow, ...]:
         for p in game.standings:
             stacks[p.bot].append(p.final_stack)
             elims[p.bot].append(p.eliminated_in if p.eliminated_in is not None else game.rotations_played + 1)
-    rows = [
-        OverallRow(bot, len(stacks[bot]), sum(stacks[bot]) / len(stacks[bot]), sum(elims[bot]) / len(elims[bot]))
-        for bot in stacks
-    ]
-    return tuple(sorted(rows, key=lambda r: (-r.mean_final_stack, -r.mean_eliminated_in, r.bot)))
+    rows = []
+    for bot in stacks:
+        mean_stack = sum(stacks[bot]) / len(stacks[bot])
+        mean_elim = sum(elims[bot]) / len(elims[bot])
+        rows.append(OverallRow(bot, len(stacks[bot]), mean_stack, mean_elim))
+    rows.sort(key=_overall_key)
+    return tuple(rows)
+
+
+def _overall_key(row: OverallRow) -> tuple[float, float, str]:
+    # best average stack first, then whoever lasted longest, then by name
+    return (-row.mean_final_stack, -row.mean_eliminated_in, row.bot)
 
 
 class Tournament:
+    """Runs the configured number of games and logs every hand as JSON lines."""
+
     def __init__(self, config: TournamentConfig, observer: Callable[[dict], None] | None = None) -> None:
         config.validate()
         self.config = config
@@ -88,7 +97,9 @@ class Tournament:
     def play_game(self, game_id: int) -> GameResult:
         cfg = self.config
         ids, bots, names, seat_order = self._seat_bots(game_id)
-        stacks = {pid: round(cfg.starting_stack * CHIPS_PER_BB) for pid in ids}
+        stacks = {}
+        for pid in ids:
+            stacks[pid] = round(cfg.starting_stack * CHIPS_PER_BB)
         live = seat_order
         eliminated_in: dict[int, int] = {}
         rotations_played = 0
@@ -111,9 +122,14 @@ class Tournament:
                 else:
                     stacks[pid] = avg
                     still_live.append(pid)
+            stacks_bb = {}
+            out = []
+            for p in live:
+                stacks_bb[p] = stacks[p] / CHIPS_PER_BB
+                if p not in still_live:
+                    out.append(p)
             self._emit({"type": "rotation", "game_id": game_id, "rotation_id": rotation_id,
-                        "seed": seed, "stacks": {p: stacks[p] / CHIPS_PER_BB for p in live},
-                        "eliminated": [p for p in live if p not in still_live]})
+                        "seed": seed, "stacks": stacks_bb, "eliminated": out})
             live = still_live
 
         return self._finish_game(game_id, ids, names, stacks, eliminated_in, rotations_played)
@@ -121,22 +137,25 @@ class Tournament:
     # --- Internals -------------------------------------------------------------
 
     def _finish_game(self, game_id, ids, names, stacks, eliminated_in, played) -> GameResult:  # noqa: PLR0913, PLR0917
-        standings = rank(
-            [PlayerResult(pid, names[pid], stacks[pid] / CHIPS_PER_BB, eliminated_in.get(pid)) for pid in ids],
-            played,
-        )
+        players = []
+        for pid in ids:
+            players.append(PlayerResult(pid, names[pid], stacks[pid] / CHIPS_PER_BB, eliminated_in.get(pid)))
+        standings = rank(players, played)
         result = GameResult(game_id, played, standings)
         self._emit({"type": "result", **asdict(result)})
         return result
 
     def _seat_bots(self, game_id: int) -> tuple[list[int], dict[int, Bot], dict[int, str], list[int]]:
         cfg, rng = self.config, self.rng
-        classes = list(cfg.main_bots) + [
-            rng.choice(cfg.simple_bots) for _ in range(cfg.seats - len(cfg.main_bots))
-        ]
+        classes = list(cfg.main_bots)
+        for _ in range(cfg.seats - len(cfg.main_bots)):
+            classes.append(rng.choice(cfg.simple_bots))
         ids = rng.sample(range(1000, 10000), cfg.seats)
-        bots: dict[int, Bot] = {pid: cls() for pid, cls in zip(ids, classes)}
-        names = {pid: type(bot).__name__ for pid, bot in bots.items()}
+        bots: dict[int, Bot] = {}
+        names: dict[int, str] = {}
+        for i, pid in enumerate(ids):
+            bots[pid] = classes[i]()
+            names[pid] = type(bots[pid]).__name__
         seat_order = list(ids)
         rng.shuffle(seat_order)
         for pid, bot in bots.items():
@@ -145,7 +164,9 @@ class Tournament:
 
     def _play_rotation(self, bots, live, stacks, seed, game_id, rotation_id) -> dict[int, list[int]]:
         x = len(live)
-        endings: dict[int, list[int]] = {pid: [] for pid in live}
+        endings: dict[int, list[int]] = {}
+        for pid in live:
+            endings[pid] = []
         for round_id in range(x):
             positions = [0] * x
             for i, pid in enumerate(live):
