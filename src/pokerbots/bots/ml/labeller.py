@@ -29,47 +29,63 @@ BUST_K = 1.0
 
 
 class LearnerBot:
-    pass
+    """Marker base class for the exploring learner built by learner_class."""
 
 
 def learner_class(policy_cls, epsilon: float = 0.15):
-    def __init__(self):
-        policy_cls.__init__(self)
-        self.rng = random.Random(0)
-        self._own_tracker = not hasattr(self, "tracker")
-        if self._own_tracker:
-            self.tracker = OpponentTracker()
+    """Subclass policy_cls so it plays a random legal action with chance epsilon.
 
-    def new_game(self, game_id, player_id):
-        policy_cls.new_game(self, game_id, player_id)
-        self.rng = random.Random(game_id * 7919 + player_id)
-        if self._own_tracker:
-            self.tracker.reset()
+    It also keeps its own OpponentTracker if the policy does not have one, so the
+    labeller can always read learner.tracker.
+    """
 
-    def observe_result(self, log):
-        policy_cls.observe_result(self, log)
-        if self._own_tracker:
-            self.tracker.update(log)
+    class Learner(LearnerBot, policy_cls):
+        def __init__(self):
+            policy_cls.__init__(self)
+            self.rng = random.Random(0)
+            self._own_tracker = not hasattr(self, "tracker")
+            if self._own_tracker:
+                self.tracker = OpponentTracker()
 
-    def act(self, obs):
-        a = policy_cls.act(self, obs)
-        if self.rng.random() < epsilon:
-            a = self.rng.choice(obs.legal_actions)[0]
-        return a
+        def new_game(self, game_id, player_id):
+            policy_cls.new_game(self, game_id, player_id)
+            self.rng = random.Random(game_id * 7919 + player_id)
+            if self._own_tracker:
+                self.tracker.reset()
 
-    return type("Learner", (LearnerBot, policy_cls),
-                {"__init__": __init__, "new_game": new_game, "observe_result": observe_result, "act": act})
+        def observe_result(self, log):
+            policy_cls.observe_result(self, log)
+            if self._own_tracker:
+                self.tracker.update(log)
+
+        def act(self, obs):
+            a = policy_cls.act(self, obs)
+            if self.rng.random() < epsilon:
+                a = self.rng.choice(obs.legal_actions)[0]
+            return a
+
+    return Learner
+
+
+def _plays_the_same(bot, history, hand: tuple[str, str]) -> bool:
+    """True if bot, holding hand, would have made every action in history."""
+    for obs, action in history:
+        if bot.act(dataclasses.replace(obs, hole_cards=hand)) != action:
+            return False
+    return True
 
 
 def _consistent_hand(bot, history, used: set[str], unseen: list[str], rng: random.Random):
+    """Sample hole cards for an opponent that fit its actions so far.
+
+    Returns (hand, True), or (any free hand, False) after MAX_TRIES misses.
+    """
     stochastic = isinstance(bot, (RandomBot, LearnerBot))
     for _ in range(MAX_TRIES):
         a, b = rng.sample(unseen, 2)
         if a in used or b in used:
             continue
-        if stochastic or all(
-            bot.act(dataclasses.replace(o, hole_cards=(a, b))) == act for o, act in history
-        ):
+        if stochastic or _plays_the_same(bot, history, (a, b)):
             return (a, b), True
     while True:
         a, b = rng.sample(unseen, 2)
@@ -84,11 +100,29 @@ def _with_state(bot, src, pid):
     return bot
 
 
+def _copy_bots(bots: dict) -> dict:
+    copies = {}
+    for pid, bot in bots.items():
+        copies[pid] = copy.deepcopy(bot)
+    return copies
+
+
+def _means(values: dict) -> dict:
+    means = {}
+    for a, v in values.items():
+        means[a] = float(np.mean(v))
+    return means
+
+
 def label_decision(snap, obs: Observation, bots: dict, histories: dict, learner_id: int,
                    start_stack: float, rng: random.Random, cont_pool=None, swap_pool=None,
                    k_max: int = K_MAX) -> dict:
+    """Label one decision by rolling out every legal action until one is clearly best.
+
+    Returns a row with the best action, its margin and each action's mean value.
+    """
     actions = [a for a, _ in obs.legal_actions]
-    rollout_bots = {pid: copy.deepcopy(b) for pid, b in bots.items()}
+    rollout_bots = _copy_bots(bots)
     if cont_pool:
         cont = _with_state(rng.choice(cont_pool)(), bots[learner_id], learner_id)
         rollout_bots[learner_id] = cont
@@ -98,14 +132,18 @@ def label_decision(snap, obs: Observation, bots: dict, histories: dict, learner_
     if swap_pool:
         for pid in obs.positions:
             if pid != learner_id:
-                swaps[pid] = [_with_state(f(), bots[pid], pid) for f in rng.sample(swap_pool, min(3, len(swap_pool)))]
-    checker_bots = {pid: copy.deepcopy(b) for pid, b in bots.items()}
+                swaps[pid] = []
+                for make_bot in rng.sample(swap_pool, min(3, len(swap_pool))):
+                    swaps[pid].append(_with_state(make_bot(), bots[pid], pid))
+    checker_bots = _copy_bots(bots)
 
     probe = Simulator.from_snapshot(snap, rollout_bots, seed=0)
     unseen = sorted(probe.unseen_cards())   # sorted: independent of the true deal
     others = [p for p in obs.positions if p != learner_id]
 
-    values = {a: [] for a in actions}
+    values = {}
+    for a in actions:
+        values[a] = []
     fallbacks = 0
     k = 0
     while True:
@@ -133,8 +171,8 @@ def label_decision(snap, obs: Observation, bots: dict, histories: dict, learner_
                 end = start_stack + delta
                 values[a].append(delta - BUST_K * start_stack if end <= 1e-9 else delta)
             k += 1
-        means = {a: float(np.mean(v)) for a, v in values.items()}
-        order = sorted(actions, key=lambda a: -means[a])
+        means = _means(values)
+        order = sorted(actions, key=means.get, reverse=True)
         if len(order) < 2 or k >= k_max:
             break
         diff = np.array(values[order[0]]) - np.array(values[order[1]])
@@ -142,9 +180,11 @@ def label_decision(snap, obs: Observation, bots: dict, histories: dict, learner_
         if diff.mean() > se:
             break
 
-    means = {a: float(np.mean(v)) for a, v in values.items()}
-    ses = {a: float(np.std(v, ddof=1) / math.sqrt(len(v))) for a, v in values.items()}
-    order = sorted(actions, key=lambda a: -means[a])
+    means = _means(values)
+    ses = {}
+    for a, v in values.items():
+        ses[a] = float(np.std(v, ddof=1) / math.sqrt(len(v)))
+    order = sorted(actions, key=means.get, reverse=True)
     gap = means[order[0]] - means[order[1]] if len(order) > 1 else 0.0
     se_gap = 0.0
     if len(order) > 1:
@@ -160,12 +200,16 @@ def label_decision(snap, obs: Observation, bots: dict, histories: dict, learner_
 
 
 class LabellingSimulator(Simulator):
+    """Simulator that labels the learner's decisions while the round is played."""
+
     collector: "Collector"
 
     def play(self):
         c = self.collector
         histories: dict[int, list] = {}
-        start_stack = dict(zip(self.positions, (s / sim_module.CHIPS_PER_BB for s in self.starting_chips)))
+        start_stack = {}
+        for i, pid in enumerate(self.positions):
+            start_stack[pid] = self.starting_chips[i] / sim_module.CHIPS_PER_BB
         while not self.is_over():
             obs = self.observation()
             pid = obs.player_id
@@ -176,7 +220,8 @@ class LabellingSimulator(Simulator):
                 feats = features(obs, bot.tracker, shrink=c.shrink)
                 if c.shrink > 0:   # opponent-model-off copies for dropout at training time
                     off = features(obs, bot.tracker, use_opponent_model=False, shrink=c.shrink)
-                    feats.update({f"off__{k}": off[k] for k in opponent_columns(off)})
+                    for k in opponent_columns(off):
+                        feats[f"off__{k}"] = off[k]
                 with fast_equity(ROLLOUT_SIMS):
                     row = label_decision(self.snapshot(), obs, self.bots, histories, pid,
                                          start_stack[pid], c.rng, c.cont_pool, c.swap_pool,
@@ -214,7 +259,11 @@ def _setup(worker: int, collector: "Collector"):
     from pokerbots.bots.ml.bot_c import MLBot
 
     rng = random.Random(f"v2-{worker}")
-    policies = tuple(b for b in SCRIPTED_POOL if b is not RandomBot) + (MLBot,)
+    policies = []
+    for b in SCRIPTED_POOL:
+        if b is not RandomBot:
+            policies.append(b)
+    policies = (*policies, MLBot)
     policy = rng.choice(policies)
     collector.learner_policy = policy.__name__
     collector.shrink = SHRINK
@@ -270,8 +319,11 @@ def main() -> None:
     p.add_argument("--first-job", type=int, default=0)
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(a.first_job + j, 1, a.rotations, str(a.out), a.sample_rate) for j in range(a.jobs)
-            if not (a.out / f"part_{a.first_job + j:03d}.parquet").exists()]   # resumable
+    jobs = []
+    for j in range(a.jobs):
+        job_id = a.first_job + j
+        if not (a.out / f"part_{job_id:03d}.parquet").exists():   # resumable
+            jobs.append((job_id, 1, a.rotations, str(a.out), a.sample_rate))
     from multiprocessing import Pool
     with Pool(a.workers) as pool:
         for msg in pool.imap_unordered(run_worker, jobs):

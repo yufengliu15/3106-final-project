@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from math import prod
-
 from pokerbots.bots.fuzzy.showdown import ShowdownEstimate, selective_showdown
 from pokerbots.core import ALL_IN, FOLD, Observation
 from pokerbots.core.cards import RANKS, SUITS, hand_class, rank_of, suit_of
@@ -9,10 +7,19 @@ from pokerbots.core.equity import equity, hand_percentile
 from pokerbots.core.situation import AGGRESSIVE, Situation
 from pokerbots.opponents import PRIOR, OpponentStats
 
-_STRAIGHT_WINDOWS: tuple[frozenset[int], ...] = tuple(
-    frozenset(12 if r == -1 else r for r in range(lo, lo + 5))
-    for lo in range(-1, 9)
-)
+
+def _straight_windows() -> tuple[frozenset[int], ...]:
+    """Every set of 5 rank indexes that makes a straight (rank -1 is the ace)."""
+    windows = []
+    for low in range(-1, 9):
+        ranks = set()
+        for r in range(low, low + 5):
+            ranks.add(12 if r == -1 else r)
+        windows.append(frozenset(ranks))
+    return tuple(windows)
+
+
+_STRAIGHT_WINDOWS = _straight_windows()
 
 
 def _with_prior(value: float, prior: float, rounds: int) -> float:
@@ -30,11 +37,29 @@ def _preflop_callers(obs: Observation, opponents: dict[int, OpponentStats], bett
         if action == ALL_IN:
             allin_pids.add(pid)
     bet_level = contribs[bettor]
-    return [pid for pid in opponents if pid != bettor and (contribs[pid] >= bet_level - 1e-9 or pid in allin_pids)]
+    callers = []
+    for pid in opponents:
+        if pid == bettor:
+            continue
+        if contribs[pid] >= bet_level - 1e-9 or pid in allin_pids:
+            callers.append(pid)
+    return callers
+
+
+def _last_aggressive_action(obs: Observation, bettor: int) -> str | None:
+    """The bettor's most recent bet or raise this hand, or None."""
+    for pid, action, _amount in reversed(obs.action_history):
+        if pid == bettor and action in AGGRESSIVE:
+            return action
+    return None
 
 
 def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, OpponentStats],
                      stack_call: bool) -> tuple[float, ShowdownEstimate | None, int]:
+    """Return (raw equity, range-weighted showdown estimate, number of opponents counted).
+
+    When facing a bet, the bettor's range is narrowed using their stats.
+    """
     count = len(opponents)
     raw_equity = equity(obs.hole_cards, obs.community_cards, count)
     bettor = sit.last_aggressor
@@ -58,10 +83,7 @@ def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, Oppo
         if sit.raises_this_street >= 2:
             fraction /= 1.0 + 0.5 * (sit.raises_this_street - 1)
 
-    last_aggressive = next(
-        (action for pid, action, _ in reversed(obs.action_history) if pid == bettor and action in AGGRESSIVE), None
-    )
-    if last_aggressive == ALL_IN:
+    if _last_aggressive_action(obs, bettor) == ALL_IN:
         frequency = _with_prior(stats.allin_rate, PRIOR.allin_rate, stats.rounds)
         fraction = max(fraction, 1.6 * frequency)
     min_frac = 0.08 if (sit.street == 0 and sit.raises_preflop >= 2) else 0.14
@@ -70,11 +92,11 @@ def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, Oppo
     if sit.street == 0:
         # Preflop pot_odds only prices active bettors/callers, not unacted players behind.
         callers = _preflop_callers(obs, opponents, bettor)
-        caller_ranges = tuple(
-            min(1.0, max(0.25, 1.2 * _with_prior(opponents[p].vpip, PRIOR.vpip, opponents[p].rounds)))
-            for p in callers
-        )
-        ranges = (fraction,) + caller_ranges
+        caller_ranges = []
+        for p in callers:
+            vpip = _with_prior(opponents[p].vpip, PRIOR.vpip, opponents[p].rounds)
+            caller_ranges.append(min(1.0, max(0.25, 1.2 * vpip)))
+        ranges = (fraction, *caller_ranges)
     else:
         ranges = (fraction,) + (1.0,) * (count - 1)
 
@@ -84,12 +106,14 @@ def estimated_equity(obs: Observation, sit: Situation, opponents: dict[int, Oppo
 
 def opening_ratio(obs: Observation, sit: Situation) -> float:
     opponents = len(sit.opponents_in_hand)
-    players_behind = sum(pid in sit.opponents_in_hand
-                         for pid in obs.positions[sit.seat + 1:] + obs.positions[:min(sit.seat, 2)])
+    players_behind = 0
+    for pid in obs.positions[sit.seat + 1:] + obs.positions[:min(sit.seat, 2)]:
+        if pid in sit.opponents_in_hand:
+            players_behind += 1
     if sit.seat < 2:
         players_behind = int(sit.seat == 0 and obs.positions[1] in sit.opponents_in_hand)
     late = 1.0 - players_behind / max(1, opponents)
-    # The tighter practice profile shrank the position-based range by 9%.
+    # Dividing by 1.10 makes the position-based range about 9% tighter.
     opening_range = (0.14 + 0.18 * late + 0.09 * max(0, 4 - opponents)) / 1.10
     return hand_percentile(hand_class(obs.hole_cards)) / opening_range
 
@@ -103,7 +127,10 @@ def stack_call_price(obs: Observation, sit: Situation, loss_probability: float) 
     contributions[obs.positions[0]] += min(0.5, blinds_in_pot)
     contributions[obs.positions[1]] += max(0.0, blinds_in_pot - 0.5)
     cap = contributions[obs.player_id] + sit.to_call
-    unmatchable = sum(max(0.0, amount - cap) for amount in contributions.values())
+    over_cap = []
+    for amount in contributions.values():
+        over_cap.append(max(0.0, amount - cap))
+    unmatchable = sum(over_cap)
     contestable = max(0.0, obs.pot - unmatchable)
 
     # TournamentConfig.k defaults to one starting stack of additional loss
@@ -115,8 +142,9 @@ def stack_call_price(obs: Observation, sit: Situation, loss_probability: float) 
 def fold_equity(sit: Situation, opponents: dict[int, OpponentStats]) -> float:
     if not opponents or sit.allin_opponents or len(opponents) > 2:
         return 0.0
-    fe = prod(_with_prior(stats.fold_to_raise, PRIOR.fold_to_raise, stats.rounds)
-              for stats in opponents.values())
+    fe = 1
+    for stats in opponents.values():
+        fe *= _with_prior(stats.fold_to_raise, PRIOR.fold_to_raise, stats.rounds)
     if sit.street > 0:
         # Opponents who reach showdown almost every VPIP round rarely fold postflop.
         for stats in opponents.values():
@@ -135,8 +163,10 @@ def postflop_position(sit: Situation) -> float:
 
 
 def raise_commitment(legal: dict[str, float], sit: Situation) -> float:
-    raises = [cost for action, cost in legal.items()
-              if action in AGGRESSIVE and cost > sit.to_call + 1e-9]
+    raises = []
+    for action, cost in legal.items():
+        if action in AGGRESSIVE and cost > sit.to_call + 1e-9:
+            raises.append(cost)
     if not raises:
         return 1.0
     eff = min(sit.my_stack, sit.effective_stack) if sit.opponents_in_hand else sit.my_stack
@@ -145,8 +175,9 @@ def raise_commitment(legal: dict[str, float], sit: Situation) -> float:
 
 def _straight_draw_ranks(hole_ranks: set[int], board_ranks: set[int]) -> set[int]:
     all_ranks = hole_ranks | board_ranks
-    if any(w <= all_ranks for w in _STRAIGHT_WINDOWS):
-        return set()
+    for window in _STRAIGHT_WINDOWS:
+        if window <= all_ranks:
+            return set()  # already a straight
     missing: set[int] = set()
     for window in _STRAIGHT_WINDOWS:
         if len(window & all_ranks) == 4 and len(window & board_ranks) < 4:
@@ -154,23 +185,38 @@ def _straight_draw_ranks(hole_ranks: set[int], board_ranks: set[int]) -> set[int
     return missing
 
 
+def _flush_outs(hole: tuple[str, str], cards: tuple[str, ...]) -> set[str]:
+    """Cards that complete a flush draw that uses at least one hole card."""
+    suit_counts = dict.fromkeys(SUITS, 0)
+    for card in cards:
+        suit_counts[suit_of(card)] += 1
+    outs: set[str] = set()
+    if max(suit_counts.values()) >= 5:
+        return outs  # already a flush
+    hole_suits = {suit_of(hole[0]), suit_of(hole[1])}
+    for suit, count in suit_counts.items():
+        if count == 4 and suit in hole_suits:
+            for r in RANKS:
+                if suit + r not in cards:
+                    outs.add(suit + r)
+    return outs
+
+
 def draw_potential(hole: tuple[str, str], board: tuple[str, ...]) -> float:
+    """Rough 0 to 1 score for how many outs the hand has on the flop or turn."""
     if len(board) not in (3, 4):
         return 0.0
     cards = hole + board
-    known = set(cards)
-    outs: set[str] = set()
+    outs = _flush_outs(hole, cards)
 
-    suit_counts = {s: sum(1 for c in cards if suit_of(c) == s) for s in SUITS}
-    if max(suit_counts.values()) < 5:
-        for suit, count in suit_counts.items():
-            if count == 4 and any(suit_of(c) == suit for c in hole):
-                outs.update(suit + r for r in RANKS if (suit + r) not in known)
-
-    hole_ranks = {rank_of(c) for c in hole}
-    board_ranks = {rank_of(c) for c in board}
+    hole_ranks = {rank_of(hole[0]), rank_of(hole[1])}
+    board_ranks = set()
+    for card in board:
+        board_ranks.add(rank_of(card))
     for r in _straight_draw_ranks(hole_ranks, board_ranks):
-        outs.update(s + RANKS[r] for s in SUITS if (s + RANKS[r]) not in known)
+        for suit in SUITS:
+            if suit + RANKS[r] not in cards:
+                outs.add(suit + RANKS[r])
 
     # Discount two live flop overcards conservatively (~3 clean outs) so air isn't overstated.
     overcard_bonus = 0.0

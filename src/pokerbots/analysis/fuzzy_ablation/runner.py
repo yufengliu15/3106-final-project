@@ -214,11 +214,23 @@ def _run_tournament_game(job: _TournamentJob) -> tuple[int, int, int, list[tuple
     return job.seed, job.order_idx, game.rotations_played, rows
 
 
+def _list_by_seed() -> defaultdict[int, list[float]]:
+    return defaultdict(list)
+
+
+def _mean(values) -> float:
+    return sum(values) / len(values)
+
+
+def _standing_key(row: TournamentBotRow) -> tuple[float, float, str]:
+    return (-row.stack.mean, -row.mean_eliminated_in, row.bot)
+
+
 def _aggregate_tournament(cfg: AblationConfig, raw_rows: list[Any], elapsed: float) -> TournamentReport:
-    by_bot_seed: dict[str, dict[int, list[float]]] = defaultdict(lambda: defaultdict(list))
+    by_bot_seed: dict[str, dict[int, list[float]]] = defaultdict(_list_by_seed)
     by_bot_elim: dict[str, list[int]] = defaultdict(list)
     by_bot_surv: dict[str, list[bool]] = defaultdict(list)
-    main_by_seed: dict[str, dict[int, list[float]]] = defaultdict(lambda: defaultdict(list))
+    main_by_seed: dict[str, dict[int, list[float]]] = defaultdict(_list_by_seed)
 
     for seed, _order_idx, rots_played, standings in raw_rows:
         for bot_name, stack, elim in standings:
@@ -243,44 +255,38 @@ def _aggregate_tournament(cfg: AblationConfig, raw_rows: list[Any], elapsed: flo
                 survival_rate=sum(all_survs) / len(all_survs),
             )
         )
-    standings_rows.sort(key=lambda r: (-r.stack.mean, -r.mean_eliminated_in, r.bot))
+    standings_rows.sort(key=_standing_key)
 
     seeds_sorted = sorted(main_by_seed["FuzzyBot"])
-    pairwise = tuple(
-        summarize_paired(
-            f"FuzzyBot - {opp}",
-            [
-                (sum(main_by_seed["FuzzyBot"][s]) / len(main_by_seed["FuzzyBot"][s]))
-                - (sum(main_by_seed[opp][s]) / len(main_by_seed[opp][s]))
-                for s in seeds_sorted
-            ],
-        )
-        for opp in ("CrispBot", "MLBot")
-    )
+    pairwise = []
+    for opp in ("CrispBot", "MLBot"):
+        diffs = []
+        for seed in seeds_sorted:
+            diffs.append(_mean(main_by_seed["FuzzyBot"][seed]) - _mean(main_by_seed[opp][seed]))
+        pairwise.append(summarize_paired(f"FuzzyBot - {opp}", diffs))
     return TournamentReport(
         seeds=cfg.seeds,
         rotations=cfg.rotations,
         games=len(raw_rows),
         elapsed_sec=elapsed,
         standings=tuple(standings_rows),
-        pairwise=pairwise,
+        pairwise=tuple(pairwise),
     )
 
 
 def run_chip_tournament(cfg: AblationConfig) -> TournamentReport:
     t0 = time.perf_counter()
-    jobs = [
-        _TournamentJob(
-            seed=cfg.first_seed + s,
-            order_idx=order_idx,
-            rotations=cfg.rotations,
-            seats=cfg.seats,
-            starting_stack=cfg.starting_stack,
-            k=cfg.k,
-        )
-        for s in range(cfg.seeds)
-        for order_idx in range(3)
-    ]
+    jobs = []
+    for s in range(cfg.seeds):
+        for order_idx in range(3):
+            jobs.append(_TournamentJob(
+                seed=cfg.first_seed + s,
+                order_idx=order_idx,
+                rotations=cfg.rotations,
+                seats=cfg.seats,
+                starting_stack=cfg.starting_stack,
+                k=cfg.k,
+            ))
     raw_rows = _map_jobs(_run_tournament_game, jobs, cfg.workers)
     return _aggregate_tournament(cfg, raw_rows, time.perf_counter() - t0)
 
@@ -299,7 +305,9 @@ def _run_om_pair_game(job: _OmPairJob) -> tuple[int, int, float, float, int, int
         base_seed=job.seed,
     )
     (game,) = Tournament(cfg).run()
-    by_name = {p.bot: p for p in game.standings}
+    by_name = {}
+    for standing in game.standings:
+        by_name[standing.bot] = standing
     on_p, off_p = by_name["FuzzyOmOn"], by_name["FuzzyOmOff"]
     on_elim = on_p.eliminated_in if on_p.eliminated_in is not None else game.rotations_played + 1
     off_elim = off_p.eliminated_in if off_p.eliminated_in is not None else game.rotations_played + 1
@@ -324,15 +332,20 @@ def _aggregate_om(cfg: AblationConfig, raw_rows: list[Any], elapsed: float) -> O
     on_elims, off_elims, on_survs, off_survs = [], [], [], []
     for seed in sorted(by_seed):
         pair = by_seed[seed]
-        on_m = sum(x[0] for x in pair) / len(pair)
-        off_m = sum(x[1] for x in pair) / len(pair)
+        on_scores = []
+        off_scores = []
+        for on_s, off_s, on_e, off_e, on_surv, off_surv in pair:
+            on_scores.append(on_s)
+            off_scores.append(off_s)
+            on_elims.append(on_e)
+            off_elims.append(off_e)
+            on_survs.append(on_surv)
+            off_survs.append(off_surv)
+        on_m = sum(on_scores) / len(pair)
+        off_m = sum(off_scores) / len(pair)
         on_means.append(on_m)
         off_means.append(off_m)
         diffs.append(on_m - off_m)
-        on_elims.extend(x[2] for x in pair)
-        off_elims.extend(x[3] for x in pair)
-        on_survs.extend(x[4] for x in pair)
-        off_survs.extend(x[5] for x in pair)
 
     return OmAblationReport(
         seeds=cfg.seeds,
@@ -351,18 +364,17 @@ def _aggregate_om(cfg: AblationConfig, raw_rows: list[Any], elapsed: float) -> O
 
 def run_om_ablation(cfg: AblationConfig) -> OmAblationReport:
     t0 = time.perf_counter()
-    jobs = [
-        _OmPairJob(
-            seed=cfg.first_seed + s,
-            order_idx=order_idx,
-            rotations=cfg.rotations,
-            seats=cfg.seats,
-            starting_stack=cfg.starting_stack,
-            k=cfg.k,
-        )
-        for s in range(cfg.seeds)
-        for order_idx in range(2)
-    ]
+    jobs = []
+    for s in range(cfg.seeds):
+        for order_idx in range(2):
+            jobs.append(_OmPairJob(
+                seed=cfg.first_seed + s,
+                order_idx=order_idx,
+                rotations=cfg.rotations,
+                seats=cfg.seats,
+                starting_stack=cfg.starting_stack,
+                k=cfg.k,
+            ))
     raw_rows = _map_jobs(_run_om_pair_game, jobs, cfg.workers)
     return _aggregate_om(cfg, raw_rows, time.perf_counter() - t0)
 
@@ -384,7 +396,10 @@ def _play_fixed_rotation(
             bot.observe_result(log)
         for pid in seat_order:
             totals[pid] += log.chip_deltas[pid]
-    return {pid: total / x for pid, total in totals.items()}
+    means = {}
+    for pid, total in totals.items():
+        means[pid] = total / x
+    return means
 
 
 def _run_switcher_game(job: _SwitcherJob) -> tuple[int, int, list[float], list[float]]:
@@ -446,11 +461,15 @@ def _build_switcher_windows(
             rows.append(_window_row(f"switch_block ({lo + 1}-{hi})", hi - lo, on_mat[:, lo:hi].mean(axis=1), off_mat[:, lo:hi].mean(axis=1)))
 
         for w_name, off_lo, off_hi in (("turnover (+0..+4)", 0, 5), ("early_adapt (+5..+14)", 5, 15), ("steady (+15..end)", 15, period)):
-            cols = [idx for lo, hi in post_indices for idx in range(lo + off_lo, min(hi, lo + off_hi))]
+            cols = []
+            for lo, hi in post_indices:
+                cols.extend(range(lo + off_lo, min(hi, lo + off_hi)))
             if cols:
                 rows.append(_window_row(w_name, len(cols), on_mat[:, cols].mean(axis=1), off_mat[:, cols].mean(axis=1)))
 
-        all_post_cols = [idx for lo, hi in post_indices for idx in range(lo, hi)]
+        all_post_cols = []
+        for lo, hi in post_indices:
+            all_post_cols.extend(range(lo, hi))
         rows.append(_window_row("all_post_switch", len(all_post_cols), on_mat[:, all_post_cols].mean(axis=1), off_mat[:, all_post_cols].mean(axis=1)))
 
     rows.append(_window_row(f"overall (1-{rotations})", rotations, on_mat.mean(axis=1), off_mat.mean(axis=1)))
@@ -514,8 +533,18 @@ def _aggregate_switcher(cfg: AblationConfig, raw_rows: list[Any], elapsed: float
     for seed, _order, on_c, off_c in raw_rows:
         by_seed[seed].append((np.asarray(on_c, dtype=float), np.asarray(off_c, dtype=float)))
 
-    on_mat = np.vstack([np.mean([p[0] for p in by_seed[s]], axis=0) for s in sorted(by_seed)])
-    off_mat = np.vstack([np.mean([p[1] for p in by_seed[s]], axis=0) for s in sorted(by_seed)])
+    on_rows = []
+    off_rows = []
+    for seed in sorted(by_seed):
+        on_curves = []
+        off_curves = []
+        for on_curve, off_curve in by_seed[seed]:
+            on_curves.append(on_curve)
+            off_curves.append(off_curve)
+        on_rows.append(np.mean(on_curves, axis=0))
+        off_rows.append(np.mean(off_curves, axis=0))
+    on_mat = np.vstack(on_rows)
+    off_mat = np.vstack(off_rows)
     switches = tuple(range(cfg.switcher_period, cfg.switcher_rotations, cfg.switcher_period))
     windows = _build_switcher_windows(on_mat, off_mat, cfg.switcher_rotations, cfg.switcher_period, switches)
     recovery = _compute_recovery(on_mat, off_mat, cfg, switches)
@@ -528,25 +557,24 @@ def _aggregate_switcher(cfg: AblationConfig, raw_rows: list[Any], elapsed: float
         elapsed_sec=elapsed,
         windows=windows,
         recovery=recovery,
-        on_rotation_curve=tuple(float(x) for x in on_mat.mean(axis=0)),
-        off_rotation_curve=tuple(float(x) for x in off_mat.mean(axis=0)),
+        on_rotation_curve=tuple(on_mat.mean(axis=0).tolist()),
+        off_rotation_curve=tuple(off_mat.mean(axis=0).tolist()),
     )
 
 
 def run_switcher_adaptation(cfg: AblationConfig) -> SwitcherReport:
     t0 = time.perf_counter()
-    jobs = [
-        _SwitcherJob(
-            seed=cfg.first_seed + s,
-            order_idx=order_idx,
-            rotations=cfg.switcher_rotations,
-            period=cfg.switcher_period,
-            seats=cfg.seats,
-            starting_stack=cfg.starting_stack,
-        )
-        for s in range(cfg.seeds)
-        for order_idx in range(2)
-    ]
+    jobs = []
+    for s in range(cfg.seeds):
+        for order_idx in range(2):
+            jobs.append(_SwitcherJob(
+                seed=cfg.first_seed + s,
+                order_idx=order_idx,
+                rotations=cfg.switcher_rotations,
+                period=cfg.switcher_period,
+                seats=cfg.seats,
+                starting_stack=cfg.starting_stack,
+            ))
     raw_rows = _map_jobs(_run_switcher_game, jobs, cfg.workers)
     return _aggregate_switcher(cfg, raw_rows, time.perf_counter() - t0)
 

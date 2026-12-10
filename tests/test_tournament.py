@@ -85,7 +85,10 @@ def test_each_player_plays_each_position_once_per_rotation(tmp_path):
 def test_eliminated_players_never_return(tmp_path):
     results = Tournament(small_config(tmp_path, rotations=40)).run()
     rounds = read_rounds(tmp_path)
-    assert any(p.eliminated_in for g in results for p in g.standings)
+    eliminated = []
+    for game in results:
+        eliminated += [p for p in game.standings if p.eliminated_in]
+    assert eliminated
     for game in results:
         for p in game.standings:
             if p.eliminated_in is None:

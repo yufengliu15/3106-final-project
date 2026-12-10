@@ -1,3 +1,12 @@
+"""Hand equity: the chance our hand wins at showdown.
+
+Pre-flop equity against random hands comes from a precomputed table
+(data/preflop_equity.json). Everything else uses Monte Carlo simulation,
+optionally with the opponents' hands restricted to a range.
+
+Run `python -m pokerbots.core.equity` to rebuild the pre-flop table.
+"""
+
 from __future__ import annotations
 
 import json
@@ -28,21 +37,70 @@ WEIGHT_COPIES = 100  # sampling resolution: weight 1.0 = 100 copies of a combo, 
 
 @lru_cache(maxsize=None)
 def to_ph(card: str) -> int:
+    """Convert our card format ("SA") to a phevaluator card id."""
     return _PhCard(card[1] + card[0].lower()).id_
+
+
+def _pick_opponent_hands(combos, n_opp: int, rng: random.Random) -> list | None:
+    """Draw one hand from `combos` for each opponent, with no card used twice.
+
+    Each opponent gets up to 20 tries. Returns None if any opponent runs out of tries.
+    """
+    used: set[int] = set()
+    opps = []
+    for _ in range(n_opp):
+        found = None
+        for _try in range(20):
+            c = combos[rng.randrange(len(combos))]
+            if c[0] not in used and c[1] not in used:
+                found = c
+                break
+        if found is None:
+            return None
+        used.update(found)
+        opps.append(found)
+    return opps
+
+
+def _showdown_share(mine: int, opps, board) -> float:
+    """Our share of the pot (1, 1/ties or 0) given every hand's rank."""
+    b1, b2, b3, b4, b5 = board
+    best = mine
+    ties = 1
+    for o in opps:
+        r = _ph_eval(o[0], o[1], b1, b2, b3, b4, b5)
+        if r < best:
+            return 0.0
+        if r == best:
+            ties += 1
+    return 1.0 / ties
 
 
 def simulate(hole: tuple[str, str], board: tuple[str, ...], n_opp: int, sims: int,
              rng: random.Random, opp_combos: tuple[tuple[int, int], ...] | None = None) -> float:
+    """Monte Carlo equity of `hole` against n_opp opponents.
+
+    If opp_combos is given, opponents only hold hands from it (as phevaluator ids).
+    """
     if n_opp <= 0:
         return 1.0
-    known = {to_ph(c) for c in (*hole, *board)}
+    known = set()
+    for card in hole:
+        known.add(to_ph(card))
+    for card in board:
+        known.add(to_ph(card))
     deck = [i for i in range(52) if i not in known]
-    h1, h2 = (to_ph(c) for c in hole)
+    h1 = to_ph(hole[0])
+    h2 = to_ph(hole[1])
     board_t = [to_ph(c) for c in board]
     need_board = 5 - len(board)
-    combos = [c for c in opp_combos if c[0] not in known and c[1] not in known] if opp_combos else None
-    combos = combos or None
-    ev = _ph_eval
+
+    combos = None
+    if opp_combos:
+        combos = [c for c in opp_combos if c[0] not in known and c[1] not in known]
+        if not combos:
+            combos = None
+
     total = 0.0
     done = 0
     attempts = 0
@@ -50,44 +108,29 @@ def simulate(hole: tuple[str, str], board: tuple[str, ...], n_opp: int, sims: in
         attempts += 1
         if combos is None:
             draw = rng.sample(deck, 2 * n_opp + need_board)
-            opps = [draw[2 * i:2 * i + 2] for i in range(n_opp)]
+            opps = []
+            for i in range(n_opp):
+                opps.append(draw[2 * i:2 * i + 2])
             rest = draw[2 * n_opp:]
         else:
-            used: set[int] = set()
-            opps = []
-            for _ in range(n_opp):
-                for _try in range(20):
-                    c = combos[rng.randrange(len(combos))]
-                    if c[0] not in used and c[1] not in used:
-                        break
-                else:
-                    break
-                used.update(c)
-                opps.append(c)
-            if len(opps) < n_opp:
+            opps = _pick_opponent_hands(combos, n_opp, rng)
+            if opps is None:
                 continue
+            used = set()
+            for o in opps:
+                used.update(o)
             free = [c for c in deck if c not in used]
             rest = rng.sample(free, need_board)
-        b1, b2, b3, b4, b5 = board_t + rest if need_board else board_t
-        mine = ev(h1, h2, b1, b2, b3, b4, b5)
-        best = mine
-        ties = 1
-        for o in opps:
-            r = ev(o[0], o[1], b1, b2, b3, b4, b5)
-            if r < best:
-                best = r
-                ties = 0
-                break
-            if r == best:
-                ties += 1
-        if best == mine and ties > 0:
-            total += 1.0 / ties
+        full_board = board_t + rest
+        mine = _ph_eval(h1, h2, *full_board)
+        total += _showdown_share(mine, opps, full_board)
         done += 1
     return total / max(done, 1)
 
 
 @lru_cache(maxsize=256)
 def _range_combos(classes: frozenset[str]) -> tuple[tuple[int, int], ...]:
+    """Every two-card combo whose hand class is in `classes`."""
     out = []
     for i, a in enumerate(FULL_DECK):
         for b in FULL_DECK[i + 1:]:
@@ -98,35 +141,72 @@ def _range_combos(classes: frozenset[str]) -> tuple[tuple[int, int], ...]:
 
 @lru_cache(maxsize=1)
 def _all_combos() -> tuple[tuple[int, int], ...]:
-    return tuple((a, b) for a in range(52) for b in range(a + 1, 52))
+    out = []
+    for a in range(52):
+        for b in range(a + 1, 52):
+            out.append((a, b))
+    return tuple(out)
 
 
 def _draw_outs(c: tuple[int, int], board_t: list[int]) -> int:
+    """Rough number of outs to a flush or straight for hole cards c (capped at 15)."""
     cards = (c[0], c[1], *board_t)
-    outs = sum(9 for s in range(4)
-               if sum(x % 4 == s for x in cards) == 4 and s in (c[0] % 4, c[1] % 4))
-    ranks = {x // 4 for x in cards}
+    hole_suits = (c[0] % 4, c[1] % 4)
+    outs = 0
+    for suit in range(4):
+        count = 0
+        for x in cards:
+            if x % 4 == suit:
+                count += 1
+        if count == 4 and suit in hole_suits:
+            outs += 9
+
+    ranks = set()
+    for x in cards:
+        ranks.add(x // 4)
     mine = {c[0] // 4, c[1] // 4}
     if 12 in ranks:  # the ace also plays low
         ranks.add(-1)
     if 12 in mine:
         mine.add(-1)
+
     missing = set()
     for lo in range(-1, 9):
         window = set(range(lo, lo + 5))
         if len(window & ranks) == 4 and window & mine:
-            missing |= {r % 13 for r in window - ranks}  # -1 (low ace) and 12 are the same rank
+            for r in window - ranks:
+                missing.add(r % 13)  # -1 (low ace) and 12 are the same rank
     return min(outs + 4 * len(missing), 15)
 
 
 def _weighted(combos: tuple[tuple[int, int], ...], hole: tuple[str, ...], board: tuple[str, ...],
               pct: float) -> tuple[tuple[int, int], ...]:
-    known = {to_ph(c) for c in (*hole, *board)}
+    """Re-weight combos by effective hand strength, keeping the strongest `pct` share.
+
+    A combo with weight w appears round(w * WEIGHT_COPIES) times in the result.
+    """
+    known = set()
+    for card in hole:
+        known.add(to_ph(card))
+    for card in board:
+        known.add(to_ph(card))
     board_t = [to_ph(c) for c in board]
-    everyone = sorted(_ph_eval(a, b, *board_t) for a, b in _all_combos() if a not in known and b not in known)
+
+    everyone = []
+    for a, b in _all_combos():
+        if a not in known and b not in known:
+            everyone.append(_ph_eval(a, b, *board_t))
+    everyone.sort()
     n = len(everyone)
-    per_out = {3: 0.04, 4: 0.02}.get(len(board_t), 0.0)
+
+    if len(board_t) == 3:
+        per_out = 0.04
+    elif len(board_t) == 4:
+        per_out = 0.02
+    else:
+        per_out = 0.0
     mu = 1.0 - pct
+
     out: list[tuple[int, int]] = []
     for c in combos:
         if c[0] in known or c[1] in known:
@@ -141,9 +221,10 @@ def _weighted(combos: tuple[tuple[int, int], ...], hole: tuple[str, ...], board:
     return tuple(out)
 
 
-# --- Pre-flop table -----------------------------------------------------------
+# Pre-flop table
 
 def build_preflop_table(sims: int = 3000, seed: int = 0, processes: int = 1) -> dict[str, list[float]]:
+    """Equity of every starting hand class against 1 to MAX_OPP random hands."""
     classes = all_hand_classes()
     jobs = [(cls, sims, seed) for cls in classes]
     if processes > 1:
@@ -152,21 +233,30 @@ def build_preflop_table(sims: int = 3000, seed: int = 0, processes: int = 1) -> 
             rows = pool.map(_class_row, jobs)
     else:
         rows = [_class_row(j) for j in jobs]
-    return dict(zip(classes, rows))
+    table = {}
+    for i, cls in enumerate(classes):
+        table[cls] = rows[i]
+    return table
 
 
 def _example_hand(cls: str) -> tuple[str, str]:
-    r1, r2 = cls[0], cls[1]
+    """One concrete hand for a class, e.g. "AKs" -> ("SA", "SK")."""
+    r1 = cls[0]
+    r2 = cls[1]
     if len(cls) == 2:
         return ("S" + r1, "H" + r2)
-    return ("S" + r1, ("S" if cls[2] == "s" else "H") + r2)
+    second_suit = "S" if cls[2] == "s" else "H"
+    return ("S" + r1, second_suit + r2)
 
 
 def _class_row(job) -> list[float]:
     cls, sims, seed = job
     rng = random.Random(f"{seed}-{cls}")
     hole = _example_hand(cls)
-    return [round(simulate(hole, (), n, sims, rng), 4) for n in range(1, MAX_OPP + 1)]
+    row = []
+    for n in range(1, MAX_OPP + 1):
+        row.append(round(simulate(hole, (), n, sims, rng), 4))
+    return row
 
 
 @lru_cache(maxsize=1)
@@ -182,16 +272,23 @@ def preflop_equity(hole: tuple[str, str], n_opp: int) -> float:
     return _preflop_table()[hand_class(hole)][n - 1]
 
 
+def _two_opponent_equity(cls: str) -> float:
+    return _preflop_table()[cls][1]
+
+
 @lru_cache(maxsize=1)
 def hand_order() -> tuple[str, ...]:
-    table = _preflop_table()
-    return tuple(sorted(table, key=lambda c: -table[c][1]))
+    """Hand classes from strongest to weakest (by equity against two opponents)."""
+    # reverse=True keeps hands with equal equity in their original order.
+    return tuple(sorted(_preflop_table(), key=_two_opponent_equity, reverse=True))
 
 
 @lru_cache(maxsize=None)
 def top_range(pct: float) -> frozenset[str]:
+    """The strongest hand classes that together make up about `pct` of all 1326 combos."""
     target = pct * 1326
-    out, total = [], 0
+    out = []
+    total = 0
     for cls in hand_order():
         if total >= target:
             break
@@ -202,6 +299,7 @@ def top_range(pct: float) -> frozenset[str]:
 
 @lru_cache(maxsize=None)
 def hand_percentile(cls: str) -> float:
+    """Share of all combos that are as strong as `cls` or stronger (0 = best)."""
     total = 0
     for c in hand_order():
         total += class_combos(c)
@@ -210,30 +308,40 @@ def hand_percentile(cls: str) -> float:
     raise KeyError(cls)
 
 
-# --- Post-flop (cached) ---------------------------------------------------------
+# Post-flop equity, with a cache
 
 @lru_cache(maxsize=200_000)
 def _equity_cached(hole, board, n_opp, sims, ranges) -> float:
     range_pct, strength_pct = ranges
-    key = (hole, board, n_opp, range_pct) + ((strength_pct,) if strength_pct is not None else ())
+    key = (hole, board, n_opp, range_pct)
+    if strength_pct is not None:
+        key = key + (strength_pct,)
     rng = random.Random(zlib.crc32(repr(key).encode()))
-    combos = _range_combos(top_range(range_pct)) if range_pct is not None and range_pct < 1.0 else None
+
+    combos = None
+    if range_pct is not None and range_pct < 1.0:
+        combos = _range_combos(top_range(range_pct))
     if strength_pct is not None:
         combos = _weighted(combos or _all_combos(), hole, board, strength_pct)
     return simulate(hole, board, n_opp, sims, rng, combos)
 
 
 def _clamp_pct(pct: float | None) -> float | None:
+    """Round a range share to 2 decimals in [0.05, 1]; a full range becomes None."""
     if pct is None:
         return None
     pct = round(min(max(pct, 0.05), 1.0), 2)
-    return None if pct >= 1.0 else pct
+    if pct >= 1.0:
+        return None
+    return pct
 
 
 _SIMS_OVERRIDE: list[int] = []
 
 
 class fast_equity:
+    """Context manager that caps the number of simulations, e.g. `with fast_equity(50):`."""
+
     def __init__(self, sims: int) -> None:
         self.sims = sims
 
@@ -246,12 +354,16 @@ class fast_equity:
 
 def equity(hole: tuple[str, str], board: tuple[str, ...], n_opp: int,
            sims: int = 200, range_pct: float | None = None) -> float:
+    """Equity against n_opp opponents, optionally holding only the top `range_pct` of hands."""
     return _equity(hole, board, n_opp, sims, (range_pct, None))
 
 
 def equity_after_action(hole: tuple[str, str], board: tuple[str, ...], n_opp: int,
                         range_pct: float | None, strength_pct: float | None) -> float:
-    return _equity(hole, board, n_opp, 200, (range_pct, strength_pct if board else None))
+    """Like equity(), but post-flop the range is also narrowed to its strongest `strength_pct`."""
+    if not board:
+        strength_pct = None
+    return _equity(hole, board, n_opp, 200, (range_pct, strength_pct))
 
 
 def _equity(hole, board, n_opp, sims, ranges) -> float:
@@ -261,11 +373,13 @@ def _equity(hole, board, n_opp, sims, ranges) -> float:
     if _SIMS_OVERRIDE:
         sims = min(sims, _SIMS_OVERRIDE[-1])
     hole = tuple(sorted(hole))
-    range_pct, strength_pct = (_clamp_pct(p) for p in ranges)
+    range_pct = _clamp_pct(ranges[0])
+    strength_pct = _clamp_pct(ranges[1])
     if not board and range_pct is None:
         return preflop_equity(hole, n_opp)
-    return _equity_cached(hole, tuple(sorted(board[:3])) + tuple(board[3:]), n_opp, sims,
-                          (range_pct, strength_pct))
+    # The order of the flop cards does not matter, so sort them for better caching.
+    board_key = tuple(sorted(board[:3])) + tuple(board[3:])
+    return _equity_cached(hole, board_key, n_opp, sims, (range_pct, strength_pct))
 
 
 if __name__ == "__main__":

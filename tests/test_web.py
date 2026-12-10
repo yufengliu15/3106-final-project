@@ -20,7 +20,10 @@ def obs(legal):
 
 def act_in_thread(seat, observation):
     out = []
-    thread = threading.Thread(target=lambda: out.append(seat.act(observation)), daemon=True)
+    def ask_seat():
+        out.append(seat.act(observation))
+
+    thread = threading.Thread(target=ask_seat, daemon=True)
     thread.start()
     return thread, out
 

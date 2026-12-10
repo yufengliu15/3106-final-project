@@ -20,7 +20,7 @@ WEIGHT_FLOOR = 0.05
 
 def load(data_dir: Path) -> pd.DataFrame:
     files = sorted(glob.glob(str(data_dir / "**" / "*.parquet"), recursive=True))
-    df = pd.concat((pd.read_parquet(f) for f in files), ignore_index=True)
+    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
     # game_id is unique per worker file only within a run directory
     df["game_key"] = df.groupby(["game_id"]).ngroup() if "run" not in df else \
         df.groupby(["run", "game_id"]).ngroup()
@@ -65,7 +65,10 @@ def with_om_off(d: pd.DataFrame, cols, mask: np.ndarray | None = None) -> pd.Dat
 
 def scores(members, kind, X) -> np.ndarray:
     if kind == "ev":
-        return np.mean([np.column_stack([m.predict(X) for m in mem]) for mem in members], axis=0)
+        per_member = []
+        for mem in members:
+            per_member.append(np.column_stack([m.predict(X) for m in mem]))
+        return np.mean(per_member, axis=0)
     return np.mean([m.predict(X) for m in members], axis=0)
 
 
@@ -140,7 +143,10 @@ def main() -> None:
             files.append(names)
         print(f"member {s} done", flush=True)
 
-    report = {"kind": a.kind, "args": {k: str(v) for k, v in vars(a).items()}, "iterations": iters}
+    arg_text = {}
+    for k, v in vars(a).items():
+        arg_text[k] = str(v)
+    report = {"kind": a.kind, "args": arg_text, "iterations": iters}
     for name, d in (("validation", va), ("test", te)):
         for om in ("on", "off"):
             dd = d if om == "on" else with_om_off(d, cols)
@@ -151,7 +157,9 @@ def main() -> None:
     (a.out / "bot_c_features.json").write_text(json.dumps(cols))
     (a.out / "bot_c_meta.json").write_text(json.dumps({"kind": a.kind, "members": files, "shrink": SHRINK}))
     (a.out / "bot_c_report.json").write_text(json.dumps(report, indent=2))
-    print(json.dumps({k: v for k, v in report.items() if k != "iterations"}, indent=1))
+    summary = dict(report)
+    del summary["iterations"]
+    print(json.dumps(summary, indent=1))
 
 
 if __name__ == "__main__":

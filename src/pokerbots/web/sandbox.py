@@ -9,6 +9,13 @@ from pokerbots.tournament.tournament import SEED_RANGE, GameResult, Tournament
 ExtraPlayers = Callable[[], Sequence[tuple[str, Bot]]]
 
 
+def _already_seated(bot, bots: dict) -> bool:
+    for seated_bot in bots.values():
+        if seated_bot is bot:
+            return True
+    return False
+
+
 class Sandbox(Tournament):
     def __init__(self, config, observer: Callable[[dict], None] | None = None,
                  extra_players: ExtraPlayers | None = None) -> None:
@@ -20,7 +27,9 @@ class Sandbox(Tournament):
     def play_game(self, game_id: int) -> GameResult:
         cfg = self.config
         ids, bots, names, live = self._seat_bots(game_id)
-        stacks = {pid: round(cfg.starting_stack * CHIPS_PER_BB) for pid in ids}
+        stacks = {}
+        for pid in ids:
+            stacks[pid] = round(cfg.starting_stack * CHIPS_PER_BB)
         ids += self._seat_extras(game_id, bots, names, stacks, live)
         eliminated_in: dict[int, int] = {}
         self._emit({"type": "game", "game_id": game_id, "players": names, "seat_order": list(live), "mode": "sandbox"})
@@ -45,8 +54,11 @@ class Sandbox(Tournament):
             for pid in busted:
                 eliminated_in[pid] = hand
             live = [pid for pid in live if pid not in busted]
+            stacks_bb = {}
+            for p in positions:
+                stacks_bb[p] = stacks[p] / CHIPS_PER_BB
             self._emit({"type": "rotation", "game_id": game_id, "rotation_id": hand, "seed": seed,
-                        "stacks": {p: stacks[p] / CHIPS_PER_BB for p in positions}, "eliminated": busted})
+                        "stacks": stacks_bb, "eliminated": busted})
         return self._finish_game(game_id, ids, names, stacks, eliminated_in, hand)
 
     def _seat_extras(self, game_id, bots, names, stacks, live) -> list[int]:
@@ -54,7 +66,7 @@ class Sandbox(Tournament):
             return []
         seated = []
         for name, bot in self.extra_players():
-            if any(b is bot for b in bots.values()):
+            if _already_seated(bot, bots):
                 continue
             pid = self.rng.randrange(1000, 10000)
             while pid in bots:

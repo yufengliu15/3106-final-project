@@ -62,7 +62,10 @@ def main(argv: list[str] | None = None) -> int:
         from pokerbots.bots.simple import CallingMachineBot
 
         bots = dict(zip(PLAYER_IDS, (human, FuzzyBot(), MLBot(), CallingMachineBot()), strict=True))
-    opponents = {pid: bot for pid, bot in bots.items() if bot is not human}
+    opponents = {}
+    for pid, bot in bots.items():
+        if bot is not human:
+            opponents[pid] = bot
     for pid, bot in opponents.items():
         bot.new_game(0, pid)
     positions = list(PLAYER_IDS)

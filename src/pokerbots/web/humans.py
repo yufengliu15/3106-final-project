@@ -83,7 +83,11 @@ class Lobby:
     def join(self, name: str) -> HumanSeat:
         name = " ".join(name.split())[:MAX_NAME] or "Player"
         with self._lock:
-            if sum(not s.left for s in self._seats.values()) >= self._max_humans:
+            seated = 0
+            for seat in self._seats.values():
+                if not seat.left:
+                    seated += 1
+            if seated >= self._max_humans:
                 raise ValueError(f"the table is full ({MAX_TABLE} seats at most)")
             taken = {s.name for s in self._seats.values()}
             label, n = f"{name} (human)", 2
