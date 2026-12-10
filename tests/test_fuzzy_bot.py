@@ -210,16 +210,38 @@ def _dense_1d_points(var: str) -> list[float]:
 def _region_reps(var: str) -> list[float]:
     seen: dict[frozenset[str], float] = {}
     for x in _dense_1d_points(var):
-        sig = frozenset(term for term, deg in fuzzify(var, x).items() if deg > 0.0)
-        seen.setdefault(sig, x)
+        active = set()
+        for term, deg in fuzzify(var, x).items():
+            if deg > 0.0:
+                active.add(term)
+        seen.setdefault(frozenset(active), x)
     return list(seen.values())
 
 
+def _peak(mf) -> float:
+    """Middle of a membership function's top."""
+    if isinstance(mf, Triangular):
+        return mf.c
+    return (mf.b + mf.c) / 2
+
+
+def _no_term_covers(var: str, x: float) -> bool:
+    return max(fuzzify(var, x).values()) == 0.0
+
+
 def _term_reps(var: str) -> list[float]:
-    reps = [mf.c if isinstance(mf, Triangular) else (mf.b + mf.c) / 2 for mf in INPUT_SETS[var].values()]
-    if any(all(deg == 0.0 for deg in fuzzify(var, bound).values()) for bound in UNIVERSE_BOUNDS[var]):
-        reps.append(UNIVERSE_BOUNDS[var][0])
+    reps = [_peak(mf) for mf in INPUT_SETS[var].values()]
+    low, high = UNIVERSE_BOUNDS[var]
+    if _no_term_covers(var, low) or _no_term_covers(var, high):
+        reps.append(low)
     return reps
+
+
+def _vars_used(rules: tuple[Rule, ...]) -> list[str]:
+    names = set()
+    for rule in rules:
+        names.update(rule.antecedent)
+    return sorted(names)
 
 
 def _assert_infer_covers(point: dict[str, float], rules: tuple[Rule, ...]) -> dict[str, float]:
@@ -240,7 +262,10 @@ def _feed_rounds(
 
 
 def test_all_rule_bases_have_complete_grid_coverage():
-    assert sum(len(rules) for _, rules, _ in RULE_GROUPS) == len(ALL_RULES)
+    total_rules = 0
+    for _name, rules, _use_regions in RULE_GROUPS:
+        total_rules += len(rules)
+    assert total_rules == len(ALL_RULES)
     for var in INPUT_SETS:
         for x in _dense_1d_points(var):
             degs = fuzzify(var, x)
@@ -248,9 +273,10 @@ def test_all_rule_bases_have_complete_grid_coverage():
                 assert max(degs.values()) > 0.0
 
     for _name, rules, use_regions in RULE_GROUPS:
-        vars_used = sorted({var for rule in rules for var in rule.antecedent})
+        vars_used = _vars_used(rules)
         rep_fn = _region_reps if use_regions else _term_reps
-        for combo in product(*(rep_fn(var) for var in vars_used)):
+        axes = [rep_fn(var) for var in vars_used]
+        for combo in product(*axes):
             _assert_infer_covers(dict(zip(vars_used, combo, strict=True)), rules)
         if not use_regions:
             base = {var: _term_reps(var)[0] for var in vars_used}
@@ -261,24 +287,31 @@ def test_all_rule_bases_have_complete_grid_coverage():
 
 
 def test_no_unused_membership_terms_or_dead_rules():
-    all_terms = {(var, term) for var, terms in INPUT_SETS.items() for term in terms}
-    used_terms = {(var, term) for rule in ALL_RULES for var, term in rule.antecedent.items()}
+    all_terms = set()
+    term_peak: dict[str, dict[str, float]] = {}
+    for var, terms in INPUT_SETS.items():
+        term_peak[var] = {}
+        for term, mf in terms.items():
+            all_terms.add((var, term))
+            term_peak[var][term] = _peak(mf)
+    used_terms = set()
+    for rule in ALL_RULES:
+        for var, term in rule.antecedent.items():
+            used_terms.add((var, term))
     assert used_terms == all_terms
     assert len(ALL_RULES) == len({rule.name for rule in ALL_RULES})
 
-    term_peak = {
-        var: {term: mf.c if isinstance(mf, Triangular) else (mf.b + mf.c) / 2 for term, mf in terms.items()}
-        for var, terms in INPUT_SETS.items()
-    }
     axis_reps = {var: _term_reps(var) for var in INPUT_SETS}
 
     for _name, rules, _ in RULE_GROUPS:
-        vars_used = sorted({var for rule in rules for var in rule.antecedent})
+        vars_used = _vars_used(rules)
         for rule in rules:
-            point = {
-                var: term_peak[var][rule.antecedent[var]] if var in rule.antecedent else axis_reps[var][0]
-                for var in vars_used
-            }
+            point = {}
+            for var in vars_used:
+                if var in rule.antecedent:
+                    point[var] = term_peak[var][rule.antecedent[var]]
+                else:
+                    point[var] = axis_reps[var][0]
             for var, val in point.items():
                 assert val in axis_reps[var]
             strengths = _assert_infer_covers(point, rules)
@@ -349,12 +382,18 @@ def test_tight_bettor_folds_marginal_thin_expensive_while_loose_calls():
     for bot in (tight, loose, neutral):
         bot.new_game(0, 1)
 
-    _feed_rounds(tight, 25, lambda i: (
-        (2, 1), ((2, "preflop", RAISE_HALF_POT, 2.0), (1, "preflop", FOLD, 0.0)) if i % 7 == 0 else ((2, "preflop", FOLD, 0.0),)
-    ))
-    _feed_rounds(loose, 25, lambda _i: (
-        (2, 1), ((2, "preflop", CALL, 0.5), (1, "preflop", CHECK, 0.0), (2, "flop", CHECK, 0.0), (1, "flop", CHECK, 0.0))
-    ))
+    def tight_round(i):
+        # raises one round in seven, otherwise folds
+        if i % 7 == 0:
+            return (2, 1), ((2, "preflop", RAISE_HALF_POT, 2.0), (1, "preflop", FOLD, 0.0))
+        return (2, 1), ((2, "preflop", FOLD, 0.0),)
+
+    def loose_round(_i):
+        return (2, 1), ((2, "preflop", CALL, 0.5), (1, "preflop", CHECK, 0.0),
+                        (2, "flop", CHECK, 0.0), (1, "flop", CHECK, 0.0))
+
+    _feed_rounds(tight, 25, tight_round)
+    _feed_rounds(loose, 25, loose_round)
 
     assert tight.act(obs) == FOLD
     assert tight._last.strengths["fold-thin-tight-expensive"] > 0.8
@@ -381,16 +420,20 @@ def test_aggressive_bettor_triggers_value_bluff_catch():
     for bot in (aggr, passive, default):
         bot.new_game(0, hero)
 
-    _feed_rounds(aggr, 25, lambda i: (
-        players,
-        ((bettor, "preflop", RAISE_HALF_POT, 2.0), (hero, "preflop", CALL, 1.5),
-         (bettor, "flop", RAISE_POT, 4.0), (hero, "flop", FOLD, 0.0)) if i < 9 else ((bettor, "preflop", FOLD, 0.0),),
-    ))
-    _feed_rounds(passive, 25, lambda i: (
-        players,
-        ((bettor, "preflop", CALL, 0.5), (hero, "preflop", CHECK, 0.0),
-         (bettor, "flop", CALL, 0.0), (hero, "flop", CHECK, 0.0)) if i < 9 else ((bettor, "preflop", FOLD, 0.0),),
-    ))
+    def aggressive_round(i):
+        if i < 9:
+            return players, ((bettor, "preflop", RAISE_HALF_POT, 2.0), (hero, "preflop", CALL, 1.5),
+                             (bettor, "flop", RAISE_POT, 4.0), (hero, "flop", FOLD, 0.0))
+        return players, ((bettor, "preflop", FOLD, 0.0),)
+
+    def passive_round(i):
+        if i < 9:
+            return players, ((bettor, "preflop", CALL, 0.5), (hero, "preflop", CHECK, 0.0),
+                             (bettor, "flop", CALL, 0.0), (hero, "flop", CHECK, 0.0))
+        return players, ((bettor, "preflop", FOLD, 0.0),)
+
+    _feed_rounds(aggr, 25, aggressive_round)
+    _feed_rounds(passive, 25, passive_round)
 
     assert aggr.act(obs) == CALL
     assert aggr._last.crisp["sample"] >= 20
@@ -443,10 +486,11 @@ def test_semibluff_and_position_drive_postflop_initiative():
     legal = ((CHECK, 0.0), (RAISE_HALF_POT, 1.0), (RAISE_POT, 2.0), (ALL_IN, 99.0))
     bot_oop = FuzzyBot()
     bot_oop.new_game(0, 1)
-    _feed_rounds(bot_oop, 25, lambda _i: (
-        (1, 2), ((1, "preflop", CALL, 0.5), (2, "preflop", CHECK, 0.0),
-                 (1, "flop", RAISE_HALF_POT, 1.0), (2, "flop", FOLD, 0.0)),
-    ))
+    def seat_one_bets_flop(_i):
+        return (1, 2), ((1, "preflop", CALL, 0.5), (2, "preflop", CHECK, 0.0),
+                        (1, "flop", RAISE_HALF_POT, 1.0), (2, "flop", FOLD, 0.0))
+
+    _feed_rounds(bot_oop, 25, seat_one_bets_flop)
 
     obs_strong_draw = Observation(("S7", "S6"), ("SK", "SQ", "D2"), 2.0, 1, (1, 2), (99.0, 99.0),
                                   ((1, CALL, 0.5), (2, CHECK, 0.0)), legal, 0, 0, 0)
@@ -460,10 +504,11 @@ def test_semibluff_and_position_drive_postflop_initiative():
 
     bot_ip = FuzzyBot()
     bot_ip.new_game(0, 2)
-    _feed_rounds(bot_ip, 25, lambda _i: (
-        (1, 2), ((1, "preflop", CALL, 0.5), (2, "preflop", CHECK, 0.0),
-                 (2, "flop", RAISE_HALF_POT, 1.0), (1, "flop", FOLD, 0.0)),
-    ))
+    def seat_two_bets_flop(_i):
+        return (1, 2), ((1, "preflop", CALL, 0.5), (2, "preflop", CHECK, 0.0),
+                        (2, "flop", RAISE_HALF_POT, 1.0), (1, "flop", FOLD, 0.0))
+
+    _feed_rounds(bot_ip, 25, seat_two_bets_flop)
     obs_thin_ip = Observation(("SA", "H2"), ("C2", "D7", "HK"), 2.0, 2, (1, 2), (99.0, 99.0),
                               ((1, CALL, 0.5), (2, CHECK, 0.0), (1, CHECK, 0.0)), legal, 0, 0, 0)
     obs_thin_oop = Observation(("SA", "H2"), ("C2", "D7", "HK"), 2.0, 1, (1, 2), (99.0, 99.0),

@@ -169,7 +169,9 @@ def test_all_in_runs_out_full_board():
     log = make_sim([100.0] * 4, bots=bots).play()
     assert len(log.community_cards) == 5
     assert len(log.showdown_cards) == 4
-    hole = [c for cards in log.showdown_cards.values() for c in cards]
+    hole = []
+    for cards in log.showdown_cards.values():
+        hole.extend(cards)
     assert len(set(hole + list(log.community_cards))) == 13
 
 
@@ -191,7 +193,16 @@ def test_bad_inputs_rejected():
         Simulator({}, IDS[:2], [100.0, 100.0], seed=0, game_id=0, rotation_id=0, round_id=0)
 
 
-# --- Snapshots (#18) ----------------------------------------------------------
+# --- Snapshots --------------------------------------------------------------
+
+
+def other_hands(sim, viewer):
+    """Hole cards of every seat except viewer, as lists of card names."""
+    hands = []
+    for i, player in enumerate(sim._game.players):
+        if i != viewer:
+            hands.append([c.get_index() for c in player.hand])
+    return hands
 
 
 def advance_to_flop(sim):
@@ -206,9 +217,7 @@ def test_snapshot_redeals_only_unseen_cards():
     obs = sim.observation()
     snap = sim.snapshot()
     viewer = sim._game.game_pointer
-    true_opp_hands = [
-        [c.get_index() for c in p.hand] for i, p in enumerate(sim._game.players) if i != viewer
-    ]
+    true_opp_hands = other_hands(sim, viewer)
 
     changed = False
     for k in range(20):
@@ -217,14 +226,11 @@ def test_snapshot_redeals_only_unseen_cards():
         assert r_obs.hole_cards == obs.hole_cards
         assert r_obs.community_cards == obs.community_cards
         assert r_obs.action_history == obs.action_history
-        opp = [
-            [c.get_index() for c in p.hand]
-            for i, p in enumerate(rollout._game.players)
-            if i != viewer
-        ]
-        changed |= opp != true_opp_hands
+        changed |= other_hands(rollout, viewer) != true_opp_hands
         # no card dealt twice
-        all_cards = [c.get_index() for p in rollout._game.players for c in p.hand]
+        all_cards = []
+        for player in rollout._game.players:
+            all_cards += [c.get_index() for c in player.hand]
         all_cards += [c.get_index() for c in rollout._game.public_cards]
         all_cards += [c.get_index() for c in rollout._game.dealer.deck]
         assert len(all_cards) == len(set(all_cards)) == 52
