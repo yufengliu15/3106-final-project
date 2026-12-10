@@ -10,7 +10,22 @@ from pokerbots.core.cards import hand_class
 from pokerbots.core.equity import top_range
 
 
+# Raise sizes an aggressive bot tries, in order of preference.
+PREFLOP_RAISES = (RAISE_POT, RAISE_HALF_POT, ALL_IN)
+POSTFLOP_RAISES = (RAISE_HALF_POT, RAISE_POT, ALL_IN)
+
+
+def _first_legal(order, legal, default):
+    """Return the first action in order that is legal, or default."""
+    for action in order:
+        if action in legal:
+            return action
+    return default
+
+
 class ScriptedBot(Bot):
+    """Fixed-style bot: plays the top range_pct of hands, raising or calling."""
+
     range_pct: float = 1.0
     aggressive: bool = False
     name = "Scripted"
@@ -29,10 +44,12 @@ class ScriptedBot(Bot):
         if not self.playable(obs):
             choice = CHECK if CHECK in legal else FOLD
         elif self.aggressive:
-            raise_pref = (RAISE_POT, RAISE_HALF_POT) if not obs.community_cards else (RAISE_HALF_POT, RAISE_POT)
-            choice = next((a for a in (*raise_pref, ALL_IN) if a in legal), CHECK)
+            order = POSTFLOP_RAISES if obs.community_cards else PREFLOP_RAISES
+            choice = _first_legal(order, legal, CHECK)
         else:
-            choice = next(a for a in (CHECK, CALL, ALL_IN) if a in legal)
+            choice = _first_legal((CHECK, CALL, ALL_IN), legal, None)
+            if choice is None:
+                raise RuntimeError("no passive action is legal")
         self._last = choice
         return choice
 
