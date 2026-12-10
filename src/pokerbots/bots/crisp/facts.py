@@ -1,8 +1,15 @@
+"""Layers 0 and 1 of Bot A: numbers about the hand, then discrete facts.
+
+Layer 0 computes equities, probabilities and the EV of every legal action.
+Layer 1 turns those numbers into simple labels (edge, depth, villain type,
+fold equity, ...) that the rules in rules.py can test.
+"""
+
 from __future__ import annotations
 
 import zlib
-from dataclasses import dataclass, fields, replace
-from math import inf, prod
+from dataclasses import dataclass, replace
+from math import inf
 
 from pokerbots.core import ALL_IN, CALL, CHECK, FOLD, RAISE_HALF_POT, RAISE_POT, Observation
 from pokerbots.core.cards import hand_class
@@ -18,10 +25,12 @@ TIER_RANK = {"premium": 0, "strong": 1, "playable": 2, "speculative": 3, "trash"
 SHRINK_K = 16.0            # sample shrinkage: w = n / (n + k)
 SHOVE_K = 4.0              # all-in rate shrinks faster: a few shoves are already strong evidence
 MIN_ROUNDS = 20            # villain_type is "unknown" below this many tracked rounds
-SHORT_BB, DEEP_BB = 15.0, 60.0
+SHORT_BB = 15.0
+DEEP_BB = 60.0
 EDGE_BIG = 0.15
 EDGE_BIG_VS_STATION = 0.08  # stations pay off thinner value
-FE_HIGH, FE_LOW = 0.6, 0.2
+FE_HIGH = 0.6
+FE_LOW = 0.2
 OPEN_VALUE_SHARE = 1 / 3    # preflop unopened: top third of the opening range is "big"
 LOOSE_OPEN = 0.48          # 48% of combos beat a random hand heads-up: open them when a loose
                            # player (plays half its hands or more) is still in the hand
@@ -37,6 +46,8 @@ SHOWN_K = 4.0               # shrinkage of a seat's own shown shoves toward SHOW
 
 @dataclass(frozen=True)
 class Numbers:
+    """Layer 0: the numbers behind one decision. Amounts are in big blinds."""
+
     pot: float            # winnable pot (winnable_pot): chips past what we can match left out
     to_call: float
     pot_odds: float
@@ -59,6 +70,8 @@ class Numbers:
 
 @dataclass(frozen=True)
 class Facts:
+    """Layer 1: discrete labels the rules test, plus the numbers they came from."""
+
     street: str
     position: str
     facing: str           # nothing / bet / raise / reraise / all-in
@@ -78,31 +91,50 @@ class Facts:
 
 
 def decision_roll(obs: Observation) -> float:
+    """A repeatable pseudo-random number in [0, 1) for this exact decision."""
     key = repr((obs.game_id, obs.rotation_id, obs.round_id, obs.player_id, len(obs.action_history)))
     return zlib.crc32(key.encode()) / 2**32
 
 
+def _mix_with_prior(s: OpponentStats, name: str) -> float:
+    """Blend one observed stat with the population prior, weighted by sample size."""
+    k = SHOVE_K if name == "allin_rate" else SHRINK_K
+    w = s.rounds / (s.rounds + k)
+    return w * getattr(s, name) + (1 - w) * getattr(PRIOR, name)
+
+
 def shrink(s: OpponentStats) -> OpponentStats:
-    def mix(name: str) -> float:
-        w = s.rounds / (s.rounds + (SHOVE_K if name == "allin_rate" else SHRINK_K))
-        return w * getattr(s, name) + (1 - w) * getattr(PRIOR, name)
-    return replace(s, **{f.name: mix(f.name) for f in fields(OpponentStats) if f.name != "rounds"})
-
-
-# villain_type rows in priority order (design section 5); the first true row names the type.
-VILLAIN_TYPES = (
-    ("maniac", lambda s: s.allin_rate > 0.3),
-    ("nit", lambda s: s.vpip < 0.15),
-    ("TAG", lambda s: s.vpip < 0.25 and s.aggression > 1.5),
-    ("LAG", lambda s: s.vpip >= 0.25 and s.aggression > 1.5),
-    ("station", lambda s: s.vpip >= 0.25 and s.call_to_raise > 0.6),
-)
+    """Pull every stat toward PRIOR; players with few rounds move the most."""
+    return OpponentStats(
+        vpip=_mix_with_prior(s, "vpip"),
+        pfr=_mix_with_prior(s, "pfr"),
+        aggression=_mix_with_prior(s, "aggression"),
+        fold_to_raise=_mix_with_prior(s, "fold_to_raise"),
+        allin_rate=_mix_with_prior(s, "allin_rate"),
+        showdown_rate=_mix_with_prior(s, "showdown_rate"),
+        rounds=s.rounds,
+        call_to_raise=_mix_with_prior(s, "call_to_raise"),
+        raise_to_raise=_mix_with_prior(s, "raise_to_raise"),
+    )
 
 
 def villain_type(raw: OpponentStats) -> str:
+    """Name the player's style. The checks are in priority order; the first match wins."""
     if raw.rounds < MIN_ROUNDS:
-        return "unknown"
-    return next((name for name, test in VILLAIN_TYPES if test(raw)), "regular")
+        style = "unknown"
+    elif raw.allin_rate > 0.3:
+        style = "maniac"
+    elif raw.vpip < 0.15:
+        style = "nit"
+    elif raw.vpip < 0.25 and raw.aggression > 1.5:
+        style = "TAG"
+    elif raw.vpip >= 0.25 and raw.aggression > 1.5:
+        style = "LAG"
+    elif raw.vpip >= 0.25 and raw.call_to_raise > 0.6:
+        style = "station"
+    else:
+        style = "regular"
+    return style
 
 
 def is_loose(raw: OpponentStats) -> bool:
@@ -114,10 +146,12 @@ def position_name(sit: Situation) -> str:
         return "SB"
     if sit.seat == 1 and sit.n_players > 2:
         return "BB"
-    return POSITION_FROM_BUTTON[min(sit.seats_to_button, len(POSITION_FROM_BUTTON) - 1)]
+    index = min(sit.seats_to_button, len(POSITION_FROM_BUTTON) - 1)
+    return POSITION_FROM_BUTTON[index]
 
 
 def opening_range(sit: Situation) -> float:
+    """Share of starting hands to open from this seat (wider near the button)."""
     if sit.seat == 0:
         return 0.30
     if sit.seat == 1:
@@ -126,6 +160,7 @@ def opening_range(sit: Situation) -> float:
 
 
 def facing(obs: Observation, sit: Situation) -> str:
+    """What we face: nothing, bet, raise, reraise or all-in."""
     if sit.to_call <= 0:
         return "nothing"
     # "all-in" only when the shove set the price we face. A shove smaller than the
@@ -134,35 +169,59 @@ def facing(obs: Observation, sit: Situation) -> str:
     if sit.facing_allin and _shove_set_price(obs, sit):
         return "all-in"
     # analyse() counts the first post-flop bet as a raise; pre-flop the blind is the bet.
-    raises = sit.raises_this_street - (0 if sit.street == 0 else 1)
-    return "bet" if raises <= 0 else "raise" if raises == 1 else "reraise"
+    raises = sit.raises_this_street
+    if sit.street != 0:
+        raises -= 1
+    if raises <= 0:
+        return "bet"
+    if raises == 1:
+        return "raise"
+    return "reraise"
 
 
 def _shove_set_price(obs: Observation, sit: Situation) -> bool:
-    agg = sit.last_aggressor
-    last = next((a for p, a, _ in reversed(obs.action_history) if p == agg), None)
-    return agg is not None and last == ALL_IN
+    """True if the last aggressor's most recent action was an all-in."""
+    aggressor = sit.last_aggressor
+    if aggressor is None:
+        return False
+    for player, action, _amount in reversed(obs.action_history):
+        if player == aggressor:
+            return action == ALL_IN
+    return False
 
 
 def in_position(obs: Observation, sit: Situation) -> bool:
-    return all(obs.positions.index(p) < sit.seat for p in sit.opponents_in_hand)
+    """True if every opponent still in the hand acts before us."""
+    for player in sit.opponents_in_hand:
+        if obs.positions.index(player) >= sit.seat:
+            return False
+    return True
 
 
 def realization(obs: Observation, sit: Situation) -> float:
+    """eta: how much of our raw equity we expect to actually win."""
     if sit.street == 3 or in_position(obs, sit):
         return 1.0
-    return 0.75 if len(sit.opponents_in_hand) > 1 else 0.85
+    if len(sit.opponents_in_hand) > 1:
+        return 0.75
+    return 0.85
 
 
 def pick_villain(sit: Situation, shrunk: dict[int, OpponentStats]) -> int | None:
+    """The opponent we model: the bettor if we face a bet, else the most likely caller."""
     if not shrunk:
         return None
     if sit.to_call > 0 and sit.last_aggressor in shrunk:
         return sit.last_aggressor
-    return max(sorted(shrunk), key=lambda p: shrunk[p].call_to_raise)
+    best = None
+    for player in sorted(shrunk):
+        if best is None or shrunk[player].call_to_raise > shrunk[best].call_to_raise:
+            best = player
+    return best
 
 
 def villain_range(sit: Situation, villain: int | None, shrunk: dict[int, OpponentStats]) -> float:
+    """Share of starting hands the villain can still hold."""
     if villain is None:
         return 1.0
     s = shrunk[villain]
@@ -177,6 +236,7 @@ def villain_range(sit: Situation, villain: int | None, shrunk: dict[int, Opponen
 
 def villain_strength(sit: Situation, facing_: str, villain: int | None, shrunk: dict[int, OpponentStats],
                      shown: dict[int, tuple[int, int]]) -> float | None:
+    """Post-flop: share of the villain's range that is still left after their action."""
     if sit.street == 0 or villain is None or facing_ not in ACTION_STRENGTH:
         return None
     s = shrunk[villain]
@@ -191,22 +251,29 @@ def villain_strength(sit: Situation, facing_: str, villain: int | None, shrunk: 
 
 
 def _bust_cost(sit: Situation, risked: float, lose_p: float) -> float:
+    """Expected tournament penalty for busting when we risk our whole stack."""
     if risked < sit.my_stack - 1e-9 or sit.effective_stack < sit.my_stack - 1e-9:
         return 0.0
     return lose_p * BUST_K * (sit.my_stack + sit.invested)
 
 
 def _raise_ev(sit: Situation, n: Numbers, b: float) -> float:
-    pot, c, eta = n.pot, n.to_call, n.realization
+    """EV of raising to a total cost of b: everyone folds, someone calls, or someone re-raises."""
+    pot = n.pot
+    c = n.to_call
+    eta = n.realization
     v = min(max(b - c, 0.0), max(sit.effective_stack - c, 0.0))   # what a caller adds
     big = b > c + pot + c + 1e-9                                  # more than a pot-sized raise
     win_c = eta * (n.calling_equity_big if big else n.calling_equity)
     k = max(1.0, n.contestants)                                   # expected callers, each adds v
     called = win_c * (pot + b + k * v) - b - _bust_cost(sit, b, 1 - win_c)
+
     x = min(pot + b + v, max(sit.effective_stack - b, 0.0))       # pot-sized re-raise, capped
-    call_p, raise_p = n.call_p, n.raise_p
+    call_p = n.call_p
+    raise_p = n.raise_p
     if x <= 1e-9:
-        call_p, raise_p = call_p + raise_p, 0.0
+        call_p = call_p + raise_p
+        raise_p = 0.0
     win_r = eta * n.reraise_equity
     call_rr = win_r * (pot + b + v + 2 * x) - x - _bust_cost(sit, b + x, 1 - win_r)
     v_rr = -b + max(0.0, call_rr)
@@ -214,6 +281,7 @@ def _raise_ev(sit: Situation, n: Numbers, b: float) -> float:
 
 
 def action_ev(sit: Situation, n: Numbers, action: str, cost: float) -> float:
+    """EV in bb of one legal action that costs `cost`."""
     if action == FOLD:
         return 0.0
     if action == CHECK:
@@ -225,103 +293,196 @@ def action_ev(sit: Situation, n: Numbers, action: str, cost: float) -> float:
 
 
 def winnable_pot(obs: Observation, sit: Situation) -> float:
+    """The pot, minus chips from bigger stacks that we could never win."""
     pos = obs.positions
-    contrib = dict.fromkeys(pos, 0.0)
+    contrib = {}
+    for player in pos:
+        contrib[player] = 0.0
     if len(pos) > 1:
-        contrib[pos[0]], contrib[pos[1]] = 0.5, 1.0
-    for p, _a, amt in obs.action_history:
-        contrib[p] += amt
+        contrib[pos[0]] = 0.5
+        contrib[pos[1]] = 1.0
+    for player, _action, amount in obs.action_history:
+        contrib[player] += amount
     cap = sit.invested + sit.my_stack
-    return min(sum(min(c, cap) for c in contrib.values()), sit.pot)
+    capped = []
+    for amount in contrib.values():
+        capped.append(min(amount, cap))
+    return min(sum(capped), sit.pot)
+
+
+def _expected_opponents(obs: Observation, sit: Situation,
+                        shrunk: dict[int, OpponentStats]) -> tuple[float, float, int]:
+    """Return (contestants, behind, n_opp).
+
+    Folded players are already out of opponents_in_hand. Players who have not acted
+    yet mostly fold, so each counts as their vpip, not as a sure showdown opponent.
+    """
+    acted = set()
+    for player, _action, _amount in obs.action_history:
+        acted.add(player)
+    stays = []
+    behind_stays = []
+    for player in sit.opponents_in_hand:
+        if player in acted:
+            stays.append(1.0)
+        else:
+            stays.append(shrunk[player].vpip)
+            behind_stays.append(shrunk[player].vpip)
+    contestants = sum(stays)
+    behind = sum(behind_stays)
+    n_opp = max(1, round(contestants)) if sit.opponents_in_hand else 0
+    return contestants, behind, n_opp
+
+
+def _can_raise(obs: Observation, sit: Situation) -> bool:
+    legal = dict(obs.legal_actions)
+    for action in (RAISE_HALF_POT, RAISE_POT, ALL_IN):
+        if action in legal and legal[action] > sit.to_call + 1e-9:
+            return True
+    return False
+
+
+def _raise_equities(obs: Observation, n_opp: int, v_range: float,
+                    strength: float | None, vs: OpponentStats) -> tuple[float, float, float]:
+    """Equity against the parts of the range that call a raise, call an overbet, or re-raise."""
+    board = obs.community_cards
+    hole = obs.hole_cards
+    if board:
+        # Post-flop the caller keeps the part of their range strong enough on this board: the
+        # (1 - fold_to_raise) share for a normal raise, about half that for an overbet or
+        # all-in (never under the all-in default), so a station still calls wide.
+        limit = strength or 1.0
+        keep = 1.0 - vs.fold_to_raise
+        wc = equity_after_action(hole, board, n_opp, v_range, min(limit, keep))
+        big_keep = max(keep / 2, ACTION_STRENGTH["all-in"])
+        wc_big = equity_after_action(hole, board, n_opp, v_range, min(limit, big_keep))
+        wr = equity_after_action(hole, board, n_opp, v_range, min(limit, ACTION_STRENGTH["reraise"]))
+        return wc, wc_big, wr
+    wc = equity_after_action(hole, board, n_opp, v_range * (1 - vs.fold_to_raise), None)
+    wr = equity_after_action(hole, board, n_opp, v_range * vs.raise_to_raise, None)
+    return wc, wc, wr
 
 
 def _numbers(obs: Observation, sit: Situation, shrunk: dict[int, OpponentStats],
              villain: int | None, strength: float | None) -> Numbers:
-    # Folded players are already out of opponents_in_hand. Players who have not acted yet
-    # mostly fold, so each counts as their vpip, not as a sure showdown opponent.
-    acted = {p for p, _a, _amt in obs.action_history}
-    stays = {p: 1.0 if p in acted else shrunk[p].vpip for p in sit.opponents_in_hand}
-    contestants = sum(stays.values())
-    behind = sum(v for p, v in stays.items() if p not in acted)
-    n_opp = max(1, round(contestants)) if stays else 0
-    board = obs.community_cards
+    contestants, behind, n_opp = _expected_opponents(obs, sit, shrunk)
     v_range = villain_range(sit, villain, shrunk)
-    w = equity_after_action(obs.hole_cards, board, n_opp, v_range, strength)
-    legal = dict(obs.legal_actions)
-    can_raise = any(a in legal and legal[a] > sit.to_call + 1e-9 for a in (RAISE_HALF_POT, RAISE_POT, ALL_IN))
+    w = equity_after_action(obs.hole_cards, obs.community_cards, n_opp, v_range, strength)
     vs = shrunk[villain] if villain is not None else PRIOR
-    if can_raise and n_opp and board:
-        # Post-flop the caller keeps the part of their range strong enough on this board: the
-        # (1 - fold_to_raise) share for a normal raise, about half that for an overbet or
-        # all-in (never under the all-in default), so a station still calls wide.
-        keep = 1.0 - vs.fold_to_raise
-        wc = equity_after_action(obs.hole_cards, board, n_opp, v_range, min(strength or 1.0, keep))
-        wc_big = equity_after_action(obs.hole_cards, board, n_opp, v_range,
-                                     min(strength or 1.0, max(keep / 2, ACTION_STRENGTH["all-in"])))
-        wr = equity_after_action(obs.hole_cards, board, n_opp, v_range,
-                                 min(strength or 1.0, ACTION_STRENGTH["reraise"]))
-    elif can_raise and n_opp:
-        wc = wc_big = equity_after_action(obs.hole_cards, board, n_opp, v_range * (1 - vs.fold_to_raise), None)
-        wr = equity_after_action(obs.hole_cards, board, n_opp, v_range * vs.raise_to_raise, None)
+    if _can_raise(obs, sit) and n_opp:
+        wc, wc_big, wr = _raise_equities(obs, n_opp, v_range, strength, vs)
     else:
         wc = wc_big = wr = w
-    fold_all = 0.0 if sit.allin_opponents else prod(shrunk[p].fold_to_raise for p in sit.opponents_in_hand)
+
+    if sit.allin_opponents:
+        fold_all = 0.0
+    else:
+        fold_all = 1
+        for player in sit.opponents_in_hand:
+            fold_all *= shrunk[player].fold_to_raise
+
     cont = vs.call_to_raise + vs.raise_to_raise
     share = vs.call_to_raise / cont if cont > 0 else 1.0
-    pct = hand_percentile(hand_class(obs.hole_cards))
     pot = winnable_pot(obs, sit)
-    pot_odds = sit.to_call / (pot + sit.to_call) if sit.to_call > 0 else 0.0
+    if sit.to_call > 0:
+        pot_odds = sit.to_call / (pot + sit.to_call)
+        price = pot_odds
+    else:
+        pot_odds = 0.0
+        price = 1 / (n_opp + 1)
+
     n = Numbers(
-        pot=pot, to_call=sit.to_call, pot_odds=pot_odds,
-        price=pot_odds if sit.to_call > 0 else 1 / (n_opp + 1),
+        pot=pot, to_call=sit.to_call, pot_odds=pot_odds, price=price,
         equity=w, calling_equity=wc, calling_equity_big=wc_big, reraise_equity=wr,
         realization=realization(obs, sit),
         fold_all=fold_all, call_p=(1 - fold_all) * share, raise_p=(1 - fold_all) * (1 - share),
         contestants=contestants, behind=behind,
-        percentile=pct, open_range=opening_range(sit), roll=decision_roll(obs), ev={},
+        percentile=hand_percentile(hand_class(obs.hole_cards)),
+        open_range=opening_range(sit), roll=decision_roll(obs), ev={},
     )
-    return replace(n, ev={a: action_ev(sit, n, a, cost) for a, cost in obs.legal_actions})
+    # The EV of each action needs the other numbers, so it is filled in last.
+    ev = {}
+    for action, cost in obs.legal_actions:
+        ev[action] = action_ev(sit, n, action, cost)
+    return replace(n, ev=ev)
 
 
 def _edge(sit: Situation, n: Numbers, v_type: str) -> tuple[str, float, float]:
+    """Return (label, value, cut): how far ahead of the price our hand is."""
     if sit.street == 0 and sit.raises_preflop == 0:
         value = n.open_range - n.percentile
         cut = n.open_range * (1 - OPEN_VALUE_SHARE)
     else:
         value = n.realization * n.equity - n.price
         cut = EDGE_BIG_VS_STATION if v_type == "station" else EDGE_BIG
-    return ("big" if value > cut else "thin" if value > 0 else "negative"), value, cut
+    if value > cut:
+        label = "big"
+    elif value > 0:
+        label = "thin"
+    else:
+        label = "negative"
+    return label, value, cut
+
+
+def _hand_tier(percentile: float) -> str:
+    for name, top in TIERS:
+        if percentile <= top:
+            return name
+    return "trash"
+
+
+def _depth(effective_stack: float) -> str:
+    if effective_stack < SHORT_BB:
+        return "short"
+    if effective_stack > DEEP_BB:
+        return "deep"
+    return "medium"
+
+
+def _fold_equity(fold_all: float) -> str:
+    if fold_all >= FE_HIGH:
+        return "high"
+    if fold_all < FE_LOW:
+        return "low"
+    return "medium"
 
 
 def build_facts(obs: Observation, sit: Situation, stats: dict[int, OpponentStats],
                 shown: dict[int, tuple[int, int]] | None = None) -> Facts:
-    shrunk = {p: shrink(s) for p, s in stats.items()}
+    """Run layers 0 and 1 for one decision."""
+    shrunk = {}
+    for player, s in stats.items():
+        shrunk[player] = shrink(s)
     villain = pick_villain(sit, shrunk)
     v_range = villain_range(sit, villain, shrunk)
     v_type = villain_type(stats[villain]) if villain is not None else "unknown"
     facing_ = facing(obs, sit)
     strength = villain_strength(sit, facing_, villain, shrunk, shown or {})
     n = _numbers(obs, sit, shrunk, villain, strength)
-    if sit.street == 0 and any(is_loose(stats[p]) for p in sit.opponents_in_hand):
-        n = replace(n, open_range=max(n.open_range, LOOSE_OPEN))
-    edge, edge_value, edge_cut = _edge(sit, n, v_type)
-    tier = None
+
     if sit.street == 0:
-        tier = next((name for name, top in TIERS if n.percentile <= top), "trash")
-    depth = "short" if sit.effective_stack < SHORT_BB else "deep" if sit.effective_stack > DEEP_BB else "medium"
-    fe = "high" if n.fold_all >= FE_HIGH else "low" if n.fold_all < FE_LOW else "medium"
+        for player in sit.opponents_in_hand:
+            if is_loose(stats[player]):
+                n = replace(n, open_range=max(n.open_range, LOOSE_OPEN))
+                break
+
+    edge, edge_value, edge_cut = _edge(sit, n, v_type)
+    tier = _hand_tier(n.percentile) if sit.street == 0 else None
+    pot_type = "heads-up" if len(sit.opponents_in_hand) <= 1 else "multiway"
     return Facts(
         street=STREET_NAMES[sit.street], position=position_name(sit), facing=facing_,
-        pot_type="heads-up" if len(sit.opponents_in_hand) <= 1 else "multiway",
-        depth=depth, initiative=sit.i_was_aggressor, hand_tier=tier,
+        pot_type=pot_type, depth=_depth(sit.effective_stack),
+        initiative=sit.i_was_aggressor, hand_tier=tier,
         edge=edge, edge_value=edge_value, edge_cut=edge_cut,
         villain=villain, villain_type=v_type, villain_range=v_range, villain_strength=strength,
-        fold_equity=fe, n=n,
+        fold_equity=_fold_equity(n.fold_all), n=n,
     )
 
 
 def cap_for(intent: str, sit: Situation, legal: dict[str, float]) -> float:
-    c, pot = sit.to_call, sit.pot
+    """Most we are willing to put in for this intent."""
+    c = sit.to_call
+    pot = sit.pot
     if intent == "fold":
         return 0.0
     if intent == "check_call":
