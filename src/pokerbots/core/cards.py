@@ -6,7 +6,17 @@ from treys import Card
 
 RANKS = "23456789TJQKA"
 SUITS = "SHDC"
-FULL_DECK: tuple[str, ...] = tuple(s + r for s in SUITS for r in RANKS)
+
+
+def _full_deck() -> tuple[str, ...]:
+    deck = []
+    for suit in SUITS:
+        for rank in RANKS:
+            deck.append(suit + rank)
+    return tuple(deck)
+
+
+FULL_DECK = _full_deck()
 
 
 def rank_of(card: str) -> int:
