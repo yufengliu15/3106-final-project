@@ -89,7 +89,11 @@ def config_from_args(args: argparse.Namespace) -> TournamentConfig:
         "games": args.games, "rotations": args.rotations, "seats": args.seats,
         "starting_stack": args.stack, "k": args.k, "mode": args.mode, "base_seed": args.seed,
     }
-    config = dataclasses.replace(DEFAULT_CONFIG, **{k: v for k, v in overrides.items() if v is not None})
+    given = {}
+    for key, value in overrides.items():
+        if value is not None:
+            given[key] = value
+    config = dataclasses.replace(DEFAULT_CONFIG, **given)
     if not args.no_logs:
         config = dataclasses.replace(config, log_file=default_log_path(args.log_file))
     return config
@@ -105,7 +109,9 @@ def main() -> None:
     results = Tournament(config).run()
     elapsed = time.perf_counter() - start
     print_results(results)
-    total = sum(g.rotations_played for g in results)
+    total = 0
+    for game in results:
+        total += game.rotations_played
     print(f"\n{len(results)} games, {total} rotations in {elapsed:.2f} s"
           f" ({elapsed / max(total, 1) * 1000:.1f} ms per rotation)")
     if config.log_file:

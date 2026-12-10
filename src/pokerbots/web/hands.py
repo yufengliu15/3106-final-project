@@ -16,10 +16,22 @@ _ACE, _FIVE = 12, 3
 
 
 def best_hand(cards: Sequence[str]) -> tuple[str, tuple[str, ...]]:
-    score, five = min((_EVALUATOR.evaluate([], [to_treys(c) for c in five]), five)
-                      for five in combinations(cards, 5))
-    counts = Counter(rank_of(c) for c in five)
-    ordered = tuple(sorted(five, key=lambda c: (-counts[rank_of(c)], -rank_of(c))))
+    """Name the best 5-card hand in cards and return it ordered for display."""
+    best = None
+    for five in combinations(cards, 5):
+        option = (_EVALUATOR.evaluate([], [to_treys(c) for c in five]), five)
+        if best is None or option < best:
+            best = option
+    score, five = best
+    counts = Counter()
+    for card in five:
+        counts[rank_of(card)] += 1
+
+    def display_order(card: str) -> tuple[int, int]:
+        # pairs and trips first, then high cards
+        return (-counts[rank_of(card)], -rank_of(card))
+
+    ordered = tuple(sorted(five, key=display_order))
     return _describe(_EVALUATOR.get_rank_class(score), ordered, counts), ordered
 
 

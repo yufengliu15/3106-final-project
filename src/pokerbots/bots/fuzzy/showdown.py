@@ -17,13 +17,19 @@ RANGE_TAIL = 0.25
 
 @dataclass(frozen=True)
 class ShowdownEstimate:
+    """Expected pot share and chance of losing outright at showdown."""
+
     share: float
     loss_probability: float
 
 
 def selective_showdown(hole: tuple[str, str], board: tuple[str, ...], ranges: tuple[float, ...],
                        sims: int = 256) -> ShowdownEstimate:
-    fractions = tuple(sorted(round(min(max(fraction, 0.05), 1.0), 2) for fraction in ranges[:MAX_OPP]))
+    """Estimate hero's showdown result when each opponent plays the given top fraction of hands."""
+    rounded = []
+    for fraction in ranges[:MAX_OPP]:
+        rounded.append(round(min(max(fraction, 0.05), 1.0), 2))
+    fractions = tuple(sorted(rounded))
     if not fractions:
         return ShowdownEstimate(1.0, 0.0)
     # Honor the simulator's existing fast_equity context during rollouts.
@@ -36,9 +42,16 @@ def selective_showdown(hole: tuple[str, str], board: tuple[str, ...], ranges: tu
 def _selective_showdown_cached(hole: tuple[str, str], board: tuple[str, ...],
                                fractions: tuple[float, ...], sims: int) -> ShowdownEstimate:
     hero = (to_ph(hole[0]), to_ph(hole[1]))
-    public = tuple(map(to_ph, board))
+    public = []
+    for card in board:
+        public.append(to_ph(card))
+    public = tuple(public)
     known = {*hero, *public}
-    deck = tuple(card for card in range(52) if card not in known)
+    deck = []
+    for card in range(52):
+        if card not in known:
+            deck.append(card)
+    deck = tuple(deck)
     pools = _selective_pools(deck, public, fractions)
     if len(pools) == 1 and len(public) == 5:
         return _river_showdown(hero, public, deck, frozenset(pools[0]))
@@ -68,24 +81,39 @@ def _selective_pools(deck: tuple[int, ...], board: tuple[int, ...],
         if board:
             ranked = _made_hand_ranks(deck, board)
             boundary = ranked[ceil(fraction * len(ranked)) - 1][0]
-            pools[fraction] = tuple(pocket for rank, pocket in ranked if rank <= boundary)
+            pool = []
+            for rank, pocket in ranked:
+                if rank <= boundary:
+                    pool.append(pocket)
         else:
-            pools[fraction] = tuple(
-                pocket for pocket in _opening_pockets(fraction) if available.issuperset(pocket)
-            )
-    return tuple(pools[fraction] for fraction in fractions)
+            pool = []
+            for pocket in _opening_pockets(fraction):
+                if available.issuperset(pocket):
+                    pool.append(pocket)
+        pools[fraction] = tuple(pool)
+    result = []
+    for fraction in fractions:
+        result.append(pools[fraction])
+    return tuple(result)
 
 
 @lru_cache(maxsize=256)
 def _opening_pockets(fraction: float) -> tuple[tuple[int, int], ...]:
     classes = top_range(fraction)
-    return tuple((to_ph(first), to_ph(second)) for first, second in combinations(FULL_DECK, 2)
-                 if hand_class((first, second)) in classes)
+    pockets = []
+    for first, second in combinations(FULL_DECK, 2):
+        if hand_class((first, second)) in classes:
+            pockets.append((to_ph(first), to_ph(second)))
+    return tuple(pockets)
 
 
 @lru_cache(maxsize=128)
 def _made_hand_ranks(deck: tuple[int, ...], board: tuple[int, ...]) -> tuple[tuple[int, tuple[int, int]], ...]:
-    return tuple(sorted((evaluate_cards(*pocket, *board), pocket) for pocket in combinations(deck, 2)))
+    ranked = []
+    for pocket in combinations(deck, 2):
+        ranked.append((evaluate_cards(*pocket, *board), pocket))
+    ranked.sort()
+    return tuple(ranked)
 
 
 def _sample_pocket(rng: random.Random, available: list[int], pool: tuple[tuple[int, int], ...]) -> tuple[int, int]:

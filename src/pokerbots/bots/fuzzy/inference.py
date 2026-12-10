@@ -3,21 +3,46 @@ from __future__ import annotations
 from pokerbots.bots.fuzzy.membership import OUTPUT_SETS, fuzzify
 from pokerbots.bots.fuzzy.rules import RULES, Rule
 
+# Output universe sampled at 0.00, 0.01, ..., 1.00.
 GRID: tuple[float, ...] = tuple(i / 100 for i in range(101))
 
-# Each consequent's membership on GRID never changes, so evaluate it once at
-# import: a decision is then ~len(rules) x 101 min/max operations.
-_SHAPES: dict[str, tuple[float, ...]] = {
-    term: tuple(mf.degree(x) for x in GRID) for term, mf in OUTPUT_SETS.items()
-}
+
+def _output_shapes() -> dict[str, tuple[float, ...]]:
+    """Membership of every output term at each GRID point."""
+    shapes = {}
+    for term, mf in OUTPUT_SETS.items():
+        values = []
+        for x in GRID:
+            values.append(mf.degree(x))
+        shapes[term] = tuple(values)
+    return shapes
+
+
+# The output shapes never change, so compute them once at import.
+_SHAPES = _output_shapes()
+
+
+def _rule_strength(rule: Rule, degrees: dict[str, dict[str, float]]) -> float:
+    """Firing strength of a rule: the min over its antecedent terms (fuzzy AND)."""
+    strength = None
+    for var, term in rule.antecedent.items():
+        degree = degrees[var][term]
+        if strength is None or degree < strength:
+            strength = degree
+    return strength
 
 
 def infer(crisp: dict[str, float], rules: tuple[Rule, ...] = RULES) -> tuple[float, dict[str, float]]:
-    degrees = {var: fuzzify(var, x) for var, x in crisp.items()}
-    strengths = {
-        rule.name: min(degrees[var][term] for var, term in rule.antecedent.items())
-        for rule in rules
-    }
+    """Mamdani inference: fuzzify, fire rules, aggregate with max, centroid defuzzify.
+
+    Returns the crisp score in [0, 1] and each rule's firing strength.
+    """
+    degrees = {}
+    for var, x in crisp.items():
+        degrees[var] = fuzzify(var, x)
+    strengths = {}
+    for rule in rules:
+        strengths[rule.name] = _rule_strength(rule, degrees)
 
     aggregate = [0.0] * len(GRID)
     for rule in rules:
@@ -28,8 +53,11 @@ def infer(crisp: dict[str, float], rules: tuple[Rule, ...] = RULES) -> tuple[flo
             aggregate[i] = max(aggregate[i], min(level, m))
 
     total = sum(aggregate)
+    weighted = []
+    for i, m in enumerate(aggregate):
+        weighted.append(GRID[i] * m)
     if total <= 0.0:
         raise ValueError(f"No fuzzy rule fired for inputs: {crisp!r}")
-    score = sum(x * m for x, m in zip(GRID, aggregate, strict=True)) / total
+    score = sum(weighted) / total
     # Keep floating-point noise from changing the action at a band boundary.
     return round(score, 12), strengths

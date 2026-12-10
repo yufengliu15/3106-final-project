@@ -10,26 +10,33 @@ import numpy as np
 
 
 def _c_class(model_dir: str, use_opp: bool):
+    """MLBot subclass with the model folder and opponent-model switch baked in."""
     from pokerbots.bots.ml.bot_c import MLBot
 
-    def __init__(self):
-        MLBot.__init__(self, use_opponent_model=use_opp, model_dir=Path(model_dir))
+    class BotC(MLBot):
+        def __init__(self):
+            MLBot.__init__(self, use_opponent_model=use_opp, model_dir=Path(model_dir))
 
-    return type("BotC", (MLBot,), {"__init__": __init__})
+    return BotC
 
 
 def _opp_class(name: str, use_opp: bool):
+    """Load "module:Class" and subclass it so it can be built with no arguments."""
     import importlib
     mod, cls = name.split(":")
     base = getattr(importlib.import_module(mod), cls)
 
-    def __init__(self):
-        try:
-            base.__init__(self, use_opponent_model=use_opp)
-        except TypeError:        # bot without the opponent-model switch
-            base.__init__(self)
+    class Opponent(base):
+        def __init__(self):
+            try:
+                base.__init__(self, use_opponent_model=use_opp)
+            except TypeError:        # bot without the opponent-model switch
+                base.__init__(self)
 
-    return type(cls, (base,), {"__init__": __init__})
+    # Results are keyed by class name, so keep the original one.
+    Opponent.__name__ = cls
+    Opponent.__qualname__ = cls
+    return Opponent
 
 
 def _play(job):
@@ -44,9 +51,15 @@ def _play(job):
         cfg = TournamentConfig(main_bots=order, simple_bots=SCRIPTED_POOL, games=1, rotations=rotations,
                                mode="eval", base_seed=seed)
         (g,) = Tournament(cfg).run()
-        st = {p.bot: p.final_stack for p in g.standings}
+        st = {}
+        for standing in g.standings:
+            st[standing.bot] = standing.final_stack
         out.append(st["BotC"] - st[V.__name__])
     return model_dir, vname, use_opp, seed, float(np.mean(out))
+
+
+def _lower_bound(item) -> float:
+    return item[1]["lo"]
 
 
 def bootstrap_ci(x, n=10000, seed=0):
@@ -80,8 +93,12 @@ def main() -> None:
     a = p.parse_args()
 
     oms = {"on": [True], "off": [False], "both": [True, False]}[a.om]
-    jobs = [(m, v, a.first_seed + s, a.rotations, om) for m in a.models for v in a.vs for om in oms
-            for s in range(a.seeds)]
+    jobs = []
+    for m in a.models:
+        for v in a.vs:
+            for om in oms:
+                for s in range(a.seeds):
+                    jobs.append((m, v, a.first_seed + s, a.rotations, om))
     print(f"{len(jobs)} duplicate pairs", flush=True)
     from multiprocessing import Pool
     with Pool(a.workers) as pool:
@@ -98,20 +115,29 @@ def main() -> None:
                 continue
             x = np.array(xs)
             lo, hi = bootstrap_ci(x)
-            pval = float(stats.ttest_1samp(x, 0.0, alternative="greater").pvalue) if x.std() > 0 else \
-                (0.0 if x.mean() > 0 else 1.0)
+            if x.std() > 0:
+                pval = float(stats.ttest_1samp(x, 0.0, alternative="greater").pvalue)
+            elif x.mean() > 0:
+                pval = 0.0
+            else:
+                pval = 1.0
             key = f"{v}|om_{'on' if om else 'off'}"
             rows[key] = dict(mean=float(x.mean()), lo=lo, hi=hi, p=pval, n=len(x))
             pv[key] = pval
         sig = holm(pv)
         for k in rows:
             rows[k]["holm_win"] = sig[k]
-        r_c = min(r["lo"] for r in rows.values())
-        p10 = float(np.percentile([r["mean"] for r in rows.values()], 10))
+        lows = []
+        means = []
+        for r in rows.values():
+            lows.append(r["lo"])
+            means.append(r["mean"])
+        r_c = min(lows)
+        p10 = float(np.percentile(means, 10))
         report[m] = dict(R=r_c, p10_mean=p10, all_holm_wins=all(sig.values()),
                          wins=sum(sig.values()), tests=len(sig), rows=rows)
         print(f"\n{m}: R(C) = {r_c:+.1f} bb   p10 mean {p10:+.1f}   Holm wins {sum(sig.values())}/{len(sig)}")
-        for k, r in sorted(rows.items(), key=lambda t: t[1]["lo"])[:8]:
+        for k, r in sorted(rows.items(), key=_lower_bound)[:8]:
             print(f"   worst {k:<22} {r['mean']:+7.1f}  CI [{r['lo']:+6.1f}, {r['hi']:+6.1f}]  "
                   f"p={r['p']:.1e} {'WIN' if r['holm_win'] else '---'}")
     out = a.out or Path("models/results") / f"eval2_vs_{a.om}.json"
